@@ -60,6 +60,7 @@ const ManagerTopNav: React.FC = () => {
     `}</style>
 
     {target && createPortal(<>
+      {permissions.captureManage&&<button type="button" title="CAPTURE · Gestão de captação" onClick={()=>window.dispatchEvent(new Event('motyq:open-capture'))} className="flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-bold text-teal-300 hover:bg-teal-400/10"><BarChart3 size={14}/><span className="motyq-manager-nav-label">CAPTURE</span></button>}
       {isManager&&<button
         type="button"
         title="Gestão Hoje"
