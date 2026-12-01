@@ -152,3 +152,27 @@ body.motyq-graphite .motyq-iq-workspace button.bg-cyan-700 {
     line-height: 1.2;
   }
 }
+
+
+/* CAPTURE: preserve contrast independently of the global Graphite theme. */
+#capture-report > header { background:#153d4c !important; color:#fff !important; }
+#capture-report > header h1 { color:#fff !important; font-size:1.6rem !important; line-height:1.25 !important; }
+#capture-report > header p { color:#e1eef4 !important; font-size:0.9rem !important; }
+#capture-report > header > div > div { color:#a7f3e4 !important; }
+#capture-report > header button,
+#capture-report > header button span,
+#capture-report > header button svg { color:#fff !important; }
+#capture-report > header button { background:#244f61 !important; border-color:#a9c7d5 !important; min-height:42px; padding:8px 16px; }
+#capture-report > header button:hover { background:#306378 !important; }
+body.motyq-graphite .motyq-iq-workspace > nav[aria-label="Módulos Motyq IQ"] > button {
+  min-height:42px; font-size:0.875rem !important; color:#173b4c !important; background:#fff !important; border-color:#b9ceda !important;
+}
+body.motyq-graphite .motyq-iq-workspace > nav[aria-label="Módulos Motyq IQ"] > button[aria-pressed="true"] {
+  background:#153d4c !important; border-color:#153d4c !important; color:#fff !important;
+}
+body.motyq-graphite .motyq-iq-workspace > nav[aria-label="Módulos Motyq IQ"] > button:focus-visible,
+#capture-report > header button:focus-visible { outline:3px solid #2ca5bc !important; outline-offset:2px; }
+body.motyq-graphite .motyq-iq-workspace button[aria-label="Sair do Motyq e trocar usuário"] {
+  color:#10364a !important; background:#fff !important; border-color:#b7d9e7 !important;
+}
+@media print { #capture-report > header { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }
