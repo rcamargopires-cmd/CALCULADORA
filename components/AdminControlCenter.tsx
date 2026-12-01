@@ -260,7 +260,7 @@ const AdminControlCenter:React.FC<{currentUser:User}>=({currentUser})=>{
       email:user.email||'',
       role:user.pricingDeskOnly?'pricing':user.role==='user'?'seller':user.role,
       dmsAccessProfile:user.dmsAccessProfile||'management',
-      dmsPermissionOverrides:user.dmsPermissionOverrides||{},
+      dmsPermissionOverrides:{...(user.dmsPermissionOverrides||{}),...(user.pricingDeskAccess===true&&user.companyId==='abrao-reze'&&user.email==='reinaldo.ribas@abraoreze.com.br'&&user.dmsPermissionOverrides?.captureManage===undefined?{captureManage:true}:{})},
       status:user.status,
       storeId:user.storeId||selectedStores[0]?.id||'',
       storeIds:user.storeIds?.length?user.storeIds:[user.storeId||selectedStores[0]?.id||''].filter(Boolean),
@@ -280,7 +280,7 @@ const AdminControlCenter:React.FC<{currentUser:User}>=({currentUser})=>{
       id:email,email,name,role:userForm.role,
       pricingDeskOnly:userForm.role==='pricing'?true:undefined,
       dmsAccessProfile:userForm.role==='manager'?userForm.dmsAccessProfile:userForm.role==='pricing'?'management':undefined,
-      dmsPermissionOverrides:userForm.role==='manager'?userForm.dmsPermissionOverrides:userForm.role==='pricing'?{captureManage:userForm.dmsPermissionOverrides.captureManage===true}:undefined,
+      dmsPermissionOverrides:userForm.role==='manager'?userForm.dmsPermissionOverrides:(userForm.role==='pricing'||((userForm.role==='seller'||userForm.role==='user')&&base?.pricingDeskAccess===true))?{...(base?.dmsPermissionOverrides||{}),captureManage:userForm.dmsPermissionOverrides.captureManage===true}:undefined,
       status:userForm.status,
       companyId:selectedCompany.id,storeId:userForm.storeId,storeIds:userForm.storeIds.length?userForm.storeIds:[userForm.storeId].filter(Boolean),
       companyPlan:selectedCompany.plan,companyStatus:selectedCompany.status,
@@ -462,7 +462,7 @@ const AdminControlCenter:React.FC<{currentUser:User}>=({currentUser})=>{
         <Field label="Nome completo" value={userForm.name} onChange={value=>setUserForm(prev=>({...prev,name:value}))}/>
         <Field label="E-mail" value={userForm.email} type="email" disabled={Boolean(editingUser)} onChange={value=>setUserForm(prev=>({...prev,email:value}))}/>
         <div className="grid grid-cols-2 gap-3"><label><span className="text-xs font-semibold text-slate-500">Perfil</span><select value={userForm.role} onChange={e=>setUserForm(prev=>({...prev,role:e.target.value as UserRole}))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="manager">Gestor / operacional</option><option value="pricing">Mesa de Precificação</option><option value="seller">Vendedor</option><option value="reception">Recepção</option><option value="evaluator">Avaliador</option><option value="director">Diretoria</option></select></label><label><span className="text-xs font-semibold text-slate-500">Status</span><select value={userForm.status} onChange={e=>setUserForm(prev=>({...prev,status:e.target.value as UserStatus}))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="active">Ativo</option><option value="inactive">Inativo</option></select></label></div>
-        {userForm.role==='pricing'&&<label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm font-semibold"><input type="checkbox" checked={userForm.dmsPermissionOverrides.captureManage===true} onChange={event=>setUserForm(prev=>({...prev,dmsPermissionOverrides:{...prev.dmsPermissionOverrides,captureManage:event.target.checked}}))}/> CAPTURE · Gestão de captação</label>}
+        {(userForm.role==='pricing'||((userForm.role==='seller'||userForm.role==='user')&&editingUser?.pricingDeskAccess===true))&&<label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm font-semibold"><input type="checkbox" checked={userForm.dmsPermissionOverrides.captureManage===true} onChange={event=>setUserForm(prev=>({...prev,dmsPermissionOverrides:{...prev.dmsPermissionOverrides,captureManage:event.target.checked}}))}/> CAPTURE · Gestão de captação</label>}
         {userForm.role==='manager'&&<DmsPermissionEditor profile={userForm.dmsAccessProfile} overrides={userForm.dmsPermissionOverrides} onProfileChange={value=>setUserForm(prev=>({...prev,dmsAccessProfile:value}))} onOverridesChange={value=>setUserForm(prev=>({...prev,dmsPermissionOverrides:value}))}/>} 
         <StoreAccessEditor stores={selectedStores} primaryStoreId={userForm.storeId} storeIds={userForm.storeIds} onChange={(primary,ids)=>setUserForm(prev=>({...prev,storeId:primary,storeIds:ids}))}/>
       </div>
