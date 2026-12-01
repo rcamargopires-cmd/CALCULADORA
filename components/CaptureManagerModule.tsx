@@ -19,10 +19,10 @@ function RecordEditor({record,disabled,change}:{record:CaptureRecord;disabled:bo
 
   </div>;
 }
-export default function CaptureManagerModule({user}:{user:User}){
+export default function CaptureManagerModule({user,embedded=false,onExit}:{user:User;embedded?:boolean;onExit?:()=>void}){
   const allowed=dmsPermissions(user).captureManage;
   const company=companyIdForUser(user);
-  const [open,setOpen]=useState(false),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
+  const [open,setOpen]=useState(embedded),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
   useEffect(()=>{if(!allowed)return;const handler=()=>setOpen(true);window.addEventListener('motyq:open-capture',handler);return()=>window.removeEventListener('motyq:open-capture',handler);},[allowed]);
   useEffect(()=>{if(!open||!allowed)return;let alive=true;setLoading(true);setMessage('');setDirty(false);setMonth(blank(nowPeriod()));setMonths([]);setTab('report');listCaptureMonths(company).then(items=>{if(alive){setMonths(items);setMonth(items[0]||blank(nowPeriod()));}}).catch(e=>{if(alive)setMessage('Falha ao consultar: '+e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[open,allowed,company]);
   if(!allowed||!open)return null;
@@ -33,7 +33,7 @@ export default function CaptureManagerModule({user}:{user:User}){
   const prior=months.find(m=>m.period<month.period);
   const changeStores=(stores:CaptureStore[])=>{setMonth(m=>({...m,stores}));setDirty(true);};
   const select=(p:string)=>{if(!validPeriod(p))return;if(dirty&&!window.confirm('Descartar alterações não salvas?'))return;setMonth(months.find(m=>m.period===p)||blank(p));setExpanded(null);setDirty(false);setMessage('');};
-  const close=()=>{if(!loading&&(!dirty||window.confirm('Descartar alterações não salvas?')))setOpen(false);};
+  const close=()=>{if(!loading&&(!dirty||window.confirm('Descartar alterações não salvas?'))){setOpen(false);onExit?.();}};
   const update=async(action:'save'|'close'|'reopen')=>{
     if(action==='close'&&!window.confirm('Fechar esta competência e bloquear alterações?'))return;
     if(action==='reopen'&&!window.confirm('Reabrir competência fechada?'))return;
@@ -46,12 +46,12 @@ export default function CaptureManagerModule({user}:{user:User}){
   };
   const importFile=async(file:File)=>{setLoading(true);setMessage('');try{const stores=await importCaptureWorkbook(file);if(window.confirm('Importar '+stores.length+' unidades? Os dados em edição serão substituídos.')){changeStores(stores);setTab('report');setMessage('Importado. Confira e clique em Salvar.');}}catch(e){setMessage(e instanceof Error?e.message:'Arquivo inválido.');}finally{setLoading(false);}};
   const editStore=(i:number,s:CaptureStore)=>changeStores(month.stores.map((old,j)=>j===i?s:old));
-  return <div className="fixed inset-0 z-[9999] overflow-auto bg-slate-100 p-3 md:p-6 text-slate-900" role="dialog" aria-modal="true" aria-label="MOTYQ Capture">
+  return <div className={(embedded?"relative min-h-screen":"fixed inset-0 z-[9999] overflow-auto")+" bg-slate-100 p-3 md:p-6 text-slate-900"} role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-label="MOTYQ Capture">
     <style>{'@media print {body:has(#capture-report) > *:not(#root){display:none!important} body:has(#capture-report) #root *{visibility:hidden} body:has(#capture-report) #capture-report,body:has(#capture-report) #capture-report *{visibility:visible} body:has(#capture-report) #capture-report{position:absolute;inset:0;background:white;padding:0;overflow:visible} body:has(#capture-report) .capture-no-print{display:none!important}}'}</style>
     <main id="capture-report" className="mx-auto max-w-7xl space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#153d4c] p-5 text-white">
         <div><div className="flex items-center gap-2 text-xs font-bold tracking-widest text-teal-200"><BarChart3 size={18}/> MOTYQ CAPTURE</div><h1 className="mt-2 text-2xl font-bold">Gestão de captação</h1><p className="text-sm text-slate-200">Competência {month.period} · {month.status==='closed'?'Fechada':'Em aberto'}</p></div>
-        <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2"><X size={20}/></button>
+        <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2">{embedded?<span className="text-sm font-bold">Voltar à mesa</span>:<X size={20}/>}</button>
       </header>
       <div className="capture-no-print flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 shadow-sm">
         <label className="text-xs font-bold">Competência <input className="ml-2 rounded-md border p-1" type="month" value={month.period} disabled={loading} onChange={e=>select(e.target.value)}/></label>
