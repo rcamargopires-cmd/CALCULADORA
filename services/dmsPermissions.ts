@@ -82,14 +82,27 @@ const baseForProfile=(profile:DmsAccessProfile):DmsPermissions=>{
   return fullManagement('management');
 };
 
+// CAPTURE is an individual entitlement, not a change to a user's operational role.
+export const captureAllowed=(user?:Partial<User>|null):boolean=>{
+  if(user?.status!=='active')return false;
+  if(user.role==='admin')return true;
+  const eligible=['manager','pricing'].includes(String(user.role))||
+    (['seller','user'].includes(String(user.role))&&user.pricingDeskAccess===true);
+  if(!eligible)return false;
+  const explicit=user.dmsPermissionOverrides?.captureManage;
+  if(typeof explicit==='boolean')return explicit;
+  // Existing authorized Mesa account gets initial access; administrators can revoke it.
+  return user.pricingDeskAccess===true&&user.companyId==='abrao-reze'&&
+    String(user.email||'').trim().toLowerCase()==='reinaldo.ribas@abraoreze.com.br';
+};
 const applyOverrides=(base:DmsPermissions,user?:Partial<User>|null):DmsPermissions=>{
-  if(!user?.dmsPermissionOverrides)return base;
+  if(!user?.dmsPermissionOverrides)return {...base,captureManage:captureAllowed(user)};
   const next={...base};
   for(const option of DMS_PERMISSION_OPTIONS){
     const value=user.dmsPermissionOverrides[option.key];
     if(typeof value==='boolean')(next as any)[option.key]=value;
   }
-  next.captureManage=(user?.role==='manager'||user?.role==='pricing')&&user.dmsPermissionOverrides.captureManage===true;
+  next.captureManage=captureAllowed(user);
   if(next.stockWrite)next.stockView=true;
   if(next.prepRequest||next.prepApprove)next.prepView=true;
   if(next.financeCreate||next.financeSettle)next.financeView=true;
@@ -117,7 +130,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
   const role=String(user?.role||'');
   if(role==='admin'){
     const admin=fullManagement('admin');
-    return{...admin,financeCreate:true,financeSettle:true,captureManage:true};
+    return{...admin,financeCreate:true,financeSettle:true,captureManage:captureAllowed(user)};
   }
   if(role==='director'){
     return applyOverrides({
