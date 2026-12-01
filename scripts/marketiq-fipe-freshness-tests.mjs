@@ -84,7 +84,9 @@ const mockResponse=()=>({
  setHeader(key,value){this.headers[key]=value;},
  json(json){this.body=json;return this;}
 });
-const sandbox={handlerResult:null,fetch:fakeFetch,AbortSignal,Date,Intl,Number,String,Math,Promise,console,
+// Freeze only the endpoint test clock to the month of the fixture.
+class FixtureDate extends Date { constructor(...args){super(...(args.length?args:[now.getTime()]));} static now(){return now.getTime();} }
+const sandbox={handlerResult:null,fetch:fakeFetch,AbortSignal,Date:FixtureDate,Intl,Number,String,Math,Promise,console,
  process:{env:{}},setTimeout,...module.exports};
 runInNewContext(script.outputText,sandbox);
 const req={method:'GET',query:{action:'detail',vehicleType:'car',brandCode:'23',modelCode:'5049',yearCode:'2016-5'}};

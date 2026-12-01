@@ -24,6 +24,9 @@ import { calculateCommission } from './utils/commission';
 import { dealTenantService } from './services/dealTenantService';
 import MotyqShell from './components/MotyqShell';
 import ManualPricingWorkspace from './components/ManualPricingWorkspace';
+import CaptureManagerModule from './components/CaptureManagerModule';
+import ModuleErrorBoundary from './components/ModuleErrorBoundary';
+import { dmsPermissions } from './services/dmsPermissions';
 import { currentStockService } from './services/currentStockService';
 import { companyIdForUser } from './services/companyService';
 import { storeIdForUser } from './services/storeService';
@@ -60,6 +63,8 @@ const isMotyqIqWorkspace = (user:User):boolean => {
 
 const App: React.FC<{resolvedUser?:User|null}> = ({resolvedUser}) => {
   const [user, setUser] = useState<User | null>(resolvedUser ?? null);
+  const [iqCaptureActive,setIqCaptureActive]=useState(false);
+  useEffect(()=>setIqCaptureActive(false),[user?.email]);
   const [isAuthLoading, setIsAuthLoading] = useState(resolvedUser === undefined);
   const [authError, setAuthError] = useState('');
   const [fieldConfig, setFieldConfig] = useState<FieldVisibility | null>(null);
@@ -345,7 +350,12 @@ const App: React.FC<{resolvedUser?:User|null}> = ({resolvedUser}) => {
         <h1 className="text-2xl font-black tracking-tight text-slate-900">Motyq IQ · Inteligência de Seminovos</h1>
         <p className="mt-1 text-sm text-slate-600">Painel gerencial, precificação e repasses em versão piloto.</p>
       </main>
-      <ManualPricingWorkspace user={user}/>
+      {dmsPermissions(user).captureManage&&<nav aria-label="Módulos Motyq IQ" className="mx-auto flex max-w-7xl gap-2 px-4 pt-4">
+        <button type="button" aria-pressed={!iqCaptureActive} onClick={()=>{if(!iqCaptureActive||window.confirm('Voltar à mesa? Alterações não salvas no CAPTURE serão descartadas.'))setIqCaptureActive(false);}} className={'rounded-xl border px-4 py-2 text-sm font-bold '+(!iqCaptureActive?'bg-[#153d4c] text-white':'bg-white text-slate-700')}>Mesa IQ</button>
+        <button type="button" aria-pressed={iqCaptureActive} onClick={()=>setIqCaptureActive(true)} className={'rounded-xl border px-4 py-2 text-sm font-bold '+(iqCaptureActive?'bg-[#153d4c] text-white':'bg-white text-teal-700')}>CAPTURE · Captação</button>
+      </nav>}
+      <div hidden={iqCaptureActive&&dmsPermissions(user).captureManage}><ManualPricingWorkspace user={user}/></div>
+      {iqCaptureActive&&dmsPermissions(user).captureManage&&<ModuleErrorBoundary name="CAPTURE IQ"><CaptureManagerModule user={user} embedded onExit={()=>setIqCaptureActive(false)}/></ModuleErrorBoundary>}
     </div>
   );
   if (!fieldConfig || !commissionConfig || !bankRates) return <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-white">Carregando configurações...</div>;

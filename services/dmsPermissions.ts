@@ -21,6 +21,7 @@ export type DmsPermissions={
   workshopView:boolean;
   assetsView:boolean;
   reportsView:boolean;
+  captureManage:boolean;
   diagnostics:boolean;
   usersManage:boolean;
 };
@@ -43,6 +44,7 @@ export const DMS_PERMISSION_OPTIONS:Array<{key:DmsPermissionKey;label:string;gro
   {key:'afterSalesView',label:'Pós-venda / garantia',group:'Operação',description:'Acessa garantias, retornos e ocorrências pós-venda.'},
   {key:'workshopView',label:'Oficina / OS / peças',group:'Operação',description:'Acessa agenda de oficina, ordens de serviço, peças, garantias e técnicos.'},
   {key:'assetsView',label:'Ativos / chaves / manuais',group:'Operação',description:'Acessa o AssetGuard e controles físicos.'},
+  {key:'captureManage',label:'CAPTURE · Gestão de captação',group:'Gestão',description:'Importa, edita e fecha relatórios mensais de captação da empresa. Liberação individual pelo administrador.'},
   {key:'reportsView',label:'Relatórios e BI',group:'Gestão',description:'Acessa relatórios, indicadores, alertas e visão executiva.'},
   {key:'diagnostics',label:'Diagnóstico DMS',group:'Governança',description:'Executa o pente-fino de integridade entre módulos.'},
   {key:'usersManage',label:'Gerenciar usuários',group:'Governança',description:'Cria, edita e administra acessos da equipe.'},
@@ -54,7 +56,7 @@ const fullManagement=(profile:DmsPermissions['profile']):DmsPermissions=>({
   stockView:true,stockWrite:true,
   prepView:true,prepRequest:true,prepApprove:true,
   financeView:true,financeCreate:false,financeSettle:false,
-  documentsView:true,afterSalesView:true,workshopView:true,assetsView:true,reportsView:true,
+  documentsView:true,afterSalesView:true,workshopView:true,assetsView:true,reportsView:true,captureManage:false,
   diagnostics:true,usersManage:true,
 });
 
@@ -65,7 +67,7 @@ const baseForProfile=(profile:DmsAccessProfile):DmsPermissions=>{
     stockView:true,stockWrite:false,
     prepView:true,prepRequest:true,prepApprove:false,
     financeView:false,financeCreate:false,financeSettle:false,
-    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
     diagnostics:false,usersManage:false,
   };
   if(profile==='finance')return{
@@ -74,19 +76,33 @@ const baseForProfile=(profile:DmsAccessProfile):DmsPermissions=>{
     stockView:false,stockWrite:false,
     prepView:false,prepRequest:false,prepApprove:false,
     financeView:true,financeCreate:true,financeSettle:true,
-    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
     diagnostics:false,usersManage:false,
   };
   return fullManagement('management');
 };
 
+// CAPTURE is an individual entitlement, not a change to a user's operational role.
+export const captureAllowed=(user?:Partial<User>|null):boolean=>{
+  if(user?.status!=='active')return false;
+  if(user.role==='admin')return true;
+  const eligible=['manager','pricing'].includes(String(user.role))||
+    (['seller','user'].includes(String(user.role))&&user.pricingDeskAccess===true);
+  if(!eligible)return false;
+  const explicit=user.dmsPermissionOverrides?.captureManage;
+  if(typeof explicit==='boolean')return explicit;
+  // Existing authorized Mesa account gets initial access; administrators can revoke it.
+  return user.pricingDeskAccess===true&&user.companyId==='abrao-reze'&&
+    String(user.email||'').trim().toLowerCase()==='reinaldo.ribas@abraoreze.com.br';
+};
 const applyOverrides=(base:DmsPermissions,user?:Partial<User>|null):DmsPermissions=>{
-  if(!user?.dmsPermissionOverrides)return base;
+  if(!user?.dmsPermissionOverrides)return {...base,captureManage:captureAllowed(user)};
   const next={...base};
   for(const option of DMS_PERMISSION_OPTIONS){
     const value=user.dmsPermissionOverrides[option.key];
     if(typeof value==='boolean')(next as any)[option.key]=value;
   }
+  next.captureManage=captureAllowed(user);
   if(next.stockWrite)next.stockView=true;
   if(next.prepRequest||next.prepApprove)next.prepView=true;
   if(next.financeCreate||next.financeSettle)next.financeView=true;
@@ -114,7 +130,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
   const role=String(user?.role||'');
   if(role==='admin'){
     const admin=fullManagement('admin');
-    return{...admin,financeCreate:true,financeSettle:true};
+    return{...admin,financeCreate:true,financeSettle:true,captureManage:captureAllowed(user)};
   }
   if(role==='director'){
     return applyOverrides({
@@ -123,7 +139,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
       stockView:true,stockWrite:false,
       prepView:true,prepRequest:false,prepApprove:false,
       financeView:true,financeCreate:false,financeSettle:false,
-      documentsView:true,afterSalesView:true,workshopView:true,assetsView:true,reportsView:true,
+      documentsView:true,afterSalesView:true,workshopView:true,assetsView:true,reportsView:true,captureManage:false,
       diagnostics:true,usersManage:false,
     },user);
   }
@@ -134,7 +150,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
       stockView:false,stockWrite:false,
       prepView:false,prepRequest:false,prepApprove:false,
       financeView:false,financeCreate:false,financeSettle:false,
-      documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+      documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
       diagnostics:false,usersManage:false,
     },user);
     const profile=user?.dmsAccessProfile;
@@ -147,7 +163,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
     stockView:false,stockWrite:false,
     prepView:false,prepRequest:false,prepApprove:false,
     financeView:false,financeCreate:false,financeSettle:false,
-    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
     diagnostics:false,usersManage:false,
   },user);
   if(role==='reception')return applyOverrides({
@@ -156,7 +172,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
     stockView:false,stockWrite:false,
     prepView:false,prepRequest:false,prepApprove:false,
     financeView:false,financeCreate:false,financeSettle:false,
-    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
     diagnostics:false,usersManage:false,
   },user);
   return applyOverrides({
@@ -165,7 +181,7 @@ export const dmsPermissions=(user?:Partial<User>|null):DmsPermissions=>{
     stockView:false,stockWrite:false,
     prepView:false,prepRequest:false,prepApprove:false,
     financeView:false,financeCreate:false,financeSettle:false,
-    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,
+    documentsView:false,afterSalesView:false,workshopView:false,assetsView:false,reportsView:false,captureManage:false,
     diagnostics:false,usersManage:false,
   },user);
 };

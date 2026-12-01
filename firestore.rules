@@ -194,6 +194,38 @@ service cloud.firestore {
       return ('kind' in data) && data.kind in ['marketiq_evaluation', 'marketiq_vehicle_identity', 'marketiq_media'];
     }
 
+    function captureGrant(data) {
+      return data.get('dmsPermissionOverrides', {}).get('captureManage', null);
+    }
+    function canCapture(companyId) {
+      return isAdmin() || (isActive() && companyId == myCompany() &&
+        (role() in ['manager','pricing'] ||
+          (role() in ['seller','user'] && profile().get('pricingDeskAccess', false) == true)) &&
+        (captureGrant(profile()) == true ||
+          (captureGrant(profile()) == null && companyId == 'abrao-reze' &&
+            request.auth.token.email == 'reinaldo.ribas@abraoreze.com.br' &&
+            profile().get('pricingDeskAccess', false) == true)));
+    }
+    function validCaptureMonth(companyId, period) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['companyId','period','stores','status','revision','updatedAt','updatedBy']) &&
+        d.keys().hasAll(['companyId','period','stores','status','revision','updatedAt','updatedBy']) &&
+        d.companyId == companyId && d.period == period && period.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+        d.stores is list && d.stores.size() <= 200 &&
+        d.status in ['open','closed'] && (d.status == 'open' || d.stores.size() > 0) &&
+        d.revision is int && d.revision > 0 && d.updatedAt == request.time && d.updatedBy == request.auth.token.email;
+    }
+    match /capture_companies/{companyId}/months/{period} {
+      allow read: if canCapture(companyId);
+      allow create: if canCapture(companyId) && validCaptureMonth(companyId, period) && request.resource.data.revision == 1;
+      allow update: if canCapture(companyId) && validCaptureMonth(companyId, period) &&
+        request.resource.data.revision == resource.data.revision + 1 &&
+        (resource.data.status == 'open' ||
+          (isAdmin() && resource.data.status == 'closed' && request.resource.data.status == 'open' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','revision','updatedAt','updatedBy'])));
+      allow delete: if false;
+    }
+
     match /users/{email} {
       allow read: if isAuthenticated() && (
         request.auth.token.email == email ||
@@ -207,6 +239,7 @@ service cloud.firestore {
         sameCompany(request.resource.data) &&
         request.resource.data.companyId == myCompany() &&
         request.resource.data.email == email &&
+        captureGrant(request.resource.data) != true &&
         request.resource.data.role in ['manager', 'seller', 'user', 'reception', 'evaluator']
       );
 
@@ -217,6 +250,7 @@ service cloud.firestore {
         resource.data.companyId == request.resource.data.companyId &&
         request.resource.data.companyId == myCompany() &&
         resource.data.email == request.resource.data.email &&
+        captureGrant(request.resource.data) == captureGrant(resource.data) &&
         request.resource.data.email == email &&
         resource.data.role in ['manager', 'seller', 'user', 'reception', 'evaluator'] &&
         request.resource.data.role in ['manager', 'seller', 'user', 'reception', 'evaluator']

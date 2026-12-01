@@ -8,6 +8,7 @@ import { EVANDRO_IQ_ONLY_EMAIL, iqExclusiveUser } from '../services/marketIqExcl
 import { userService } from '../services/userService';
 import App from '../App';
 import ManagerTopNav from './ManagerTopNav';
+import CaptureManagerModule from './CaptureManagerModule';
 import OperationalTools from './OperationalTools';
 import TradeCheckShell from './TradeCheckShell';
 import MarketPresenceCorrectionShell from './MarketPresenceCorrectionShell';
@@ -56,6 +57,7 @@ const StandardMotyq = ({ user }: { user: User | null }) => {
     return <CurrentStockProvider user={user}>
       <ModuleErrorBoundary name="DmsRoleHome" critical><DmsRoleHome user={user}/></ModuleErrorBoundary>
       <Safe name="ManagerTopNav"><ManagerTopNav /></Safe>
+    {user && permissions.captureManage && <Safe name="CaptureManagerModule"><CaptureManagerModule user={user}/></Safe>}
       <Safe name="OperationalTools"><OperationalTools /></Safe>
       <Safe name="EnvironmentHeaderBadge"><EnvironmentHeaderBadge /></Safe>
     </CurrentStockProvider>;
@@ -63,6 +65,7 @@ const StandardMotyq = ({ user }: { user: User | null }) => {
   return <CurrentStockProvider user={user}>
     <ModuleErrorBoundary name="App" critical><App resolvedUser={user}/></ModuleErrorBoundary>
     <Safe name="ManagerTopNav"><ManagerTopNav /></Safe>
+    {user && permissions.captureManage && <Safe name="CaptureManagerModule"><CaptureManagerModule user={user}/></Safe>}
     {user && permissions.crmView && <Safe name="MotyqCRM"><MotyqCRM user={user}/></Safe>}
     {user && <Safe name="MotyqVoice"><MotyqVoiceAssistant user={user}/></Safe>}
     <Safe name="OperationalTools"><OperationalTools /></Safe>
