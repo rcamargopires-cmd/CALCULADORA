@@ -3,7 +3,7 @@ import {BarChart3,X,Upload,Save,Lock,Plus,Printer} from 'lucide-react';
 import {User} from '../types';
 import {companyIdForUser} from '../services/companyService';
 import {dmsPermissions} from '../services/dmsPermissions';
-import {MESA_TARGET,CaptureMonth,CaptureRecord,CaptureStore,captured,conversion,hasMismatch,importCaptureWorkbook,newRecord,totals,validPeriod,zeroStores} from '../services/captureReport';
+import {MESA_TARGET,CaptureMonth,CaptureRecord,CaptureStore,captured,conversion,hasMismatch,importCaptureWorkbook,newRecord,totals,validPeriod,validateStores,zeroStores} from '../services/captureReport';
 import {listCaptureMonths,writeCaptureMonth} from '../services/captureCloud';
 
 const int=(n:number)=>n.toLocaleString('pt-BR');
@@ -22,9 +22,16 @@ function RecordEditor({record,disabled,change}:{record:CaptureRecord;disabled:bo
 export default function CaptureManagerModule({user,embedded=false,onExit}:{user:User;embedded?:boolean;onExit?:()=>void}){
   const allowed=dmsPermissions(user).captureManage;
   const company=companyIdForUser(user);
+  const previewMode=window.location.hostname.startsWith('dealmaster-')&&window.location.hostname.endsWith('-reinaldo-ribas-projects.vercel.app')&&new URLSearchParams(window.location.search).get('capturePreview')==='1';
+  const previewKey='motyq:capture:preview:'+company+':'+user.email;
+  const readMonths=async():Promise<CaptureMonth[]>=>{
+    if(!previewMode)return listCaptureMonths(company);
+    const raw=sessionStorage.getItem(previewKey);
+    return raw?JSON.parse(raw) as CaptureMonth[]:[];
+  };
   const [open,setOpen]=useState(embedded),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
   useEffect(()=>{if(!allowed)return;const handler=()=>setOpen(true);window.addEventListener('motyq:open-capture',handler);return()=>window.removeEventListener('motyq:open-capture',handler);},[allowed]);
-  useEffect(()=>{if(!open||!allowed)return;let alive=true;setLoading(true);setMessage('');setDirty(false);setMonth(blank(nowPeriod()));setMonths([]);setTab('report');listCaptureMonths(company).then(items=>{if(alive){setMonths(items);setMonth(items[0]||blank(nowPeriod()));}}).catch(e=>{if(alive)setMessage('Falha ao consultar: '+e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[open,allowed,company]);
+  useEffect(()=>{if(!open||!allowed)return;let alive=true;setLoading(true);setMessage('');setDirty(false);setMonth(blank(nowPeriod()));setMonths([]);setTab('report');readMonths().then(items=>{if(alive){setMonths(items);setMonth(items[0]||blank(nowPeriod()));}}).catch(e=>{if(alive)setMessage('Falha ao consultar: '+e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[open,allowed,company,previewMode,previewKey]);
   if(!allowed||!open)return null;
   const locked=month.status==='closed'||loading;
   const t=totals(month.stores),goal=Math.ceil(t.a*MESA_TARGET),goalRate=MESA_TARGET;
@@ -39,8 +46,17 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
     if(action==='reopen'&&!window.confirm('Reabrir competência fechada?'))return;
     setLoading(true);setMessage('');
     try{
-      await writeCaptureMonth(company,month,action,user.email);
-      const next=await listCaptureMonths(company);
+      if(previewMode){
+        validateStores(month.stores);
+        if(!validPeriod(month.period))throw new Error('Competência inválida.');
+        if(action==='close'&&!month.stores.length)throw new Error('Informe os dados antes de fechar.');
+        const existing=await readMonths(),saved=existing.find(m=>m.period===month.period);
+        if(saved?.status==='closed'&&action!=='reopen')throw new Error('Competência fechada.');
+        if(action==='reopen'&&user.role!=='admin')throw new Error('Somente administrador pode reabrir.');
+        const nextMonth={...month,status:action==='close'?'closed':'open',revision:month.revision+1} as CaptureMonth;
+        sessionStorage.setItem(previewKey,JSON.stringify([nextMonth,...existing.filter(m=>m.period!==month.period)].sort((a,b)=>b.period.localeCompare(a.period))));
+      }else await writeCaptureMonth(company,month,action,user.email);
+      const next=await readMonths();
       setMonths(next);setMonth(next.find(m=>m.period===month.period)||month);setDirty(false);setMessage('Competência atualizada.');
     }catch(e){setMessage(e instanceof Error?e.message:'Não foi possível salvar.');}finally{setLoading(false);}
   };
@@ -53,6 +69,7 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
         <div><div className="flex items-center gap-2 text-xs font-bold tracking-widest text-teal-200"><BarChart3 size={18}/> MOTYQ CAPTURE</div><h1 className="mt-2 text-2xl font-bold">Gestão de captação</h1><p className="text-sm text-slate-200">Competência {month.period} · {month.status==='closed'?'Fechada':'Em aberto'}</p></div>
         <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2">{embedded?<span className="text-sm font-bold">Voltar à mesa</span>:<X size={20}/>}</button>
       </header>
+      {previewMode&&<p role="status" className="capture-no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">AMBIENTE DE TESTE · Dados salvos somente nesta sessão do navegador. Nenhuma gravação no Firestore.</p>}
       <div className="capture-no-print flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 shadow-sm">
         <label className="text-xs font-bold">Competência <input className="ml-2 rounded-md border p-1" type="month" value={month.period} disabled={loading} onChange={e=>select(e.target.value)}/></label>
         <select aria-label="Histórico de meses" className={btn} value={months.some(m=>m.period===month.period)?month.period:''} disabled={loading} onChange={e=>select(e.target.value)}><option value="">Selecionar salvo</option>{months.map(m=><option key={m.period} value={m.period}>{m.period} · {m.status==='closed'?'Fechado':'Aberto'}</option>)}</select>
