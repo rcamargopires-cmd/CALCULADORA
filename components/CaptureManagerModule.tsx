@@ -1,0 +1,80 @@
+import React,{useEffect,useState} from 'react';
+import {BarChart3,X,Upload,Save,Lock,Plus,Printer} from 'lucide-react';
+import {User} from '../types';
+import {companyIdForUser} from '../services/companyService';
+import {dmsPermissions} from '../services/dmsPermissions';
+import {CaptureMonth,CaptureRecord,CaptureStore,captured,conversion,hasMismatch,importCaptureWorkbook,newRecord,totals,validPeriod,zeroStores} from '../services/captureReport';
+import {listCaptureMonths,writeCaptureMonth} from '../services/captureCloud';
+
+const int=(n:number)=>n.toLocaleString('pt-BR');
+const pct=(n:number)=>(n*100).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+'%';
+const nowPeriod=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const blank=(period:string,stores:CaptureStore[]=[]):CaptureMonth=>({period,stores,status:'open',revision:0});
+const btn='rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-40';
+const input='w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-sm text-slate-900 disabled:bg-slate-50';
+function RecordEditor({record,disabled,change}:{record:CaptureRecord;disabled:boolean;change:(r:CaptureRecord)=>void}){
+  return <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+    <label className="col-span-2 md:col-span-1 text-xs text-slate-500">Nome<input className={input} disabled={disabled} value={record.name} onChange={e=>change({...record,name:e.target.value})}/></label>
+    {([['a','Avaliados'],['u','Utilizados'],['c','Comprados']] as const).map(([key,label])=><label key={key} className="text-xs text-slate-500">{label}<input className={input} disabled={disabled} type="number" min="0" step="1" value={record[key]} onChange={e=>change({...record,[key]:Number(e.target.value)})}/></label>)}
+    <label className="text-xs text-slate-500">Meta (%)<input className={input} disabled={disabled} type="number" min="0" max="100" step="0.01" value={Math.round(record.target*10000)/100} onChange={e=>change({...record,target:Number(e.target.value)/100})}/></label>
+  </div>;
+}
+export default function CaptureManagerModule({user}:{user:User}){
+  const allowed=dmsPermissions(user).captureManage;
+  const company=companyIdForUser(user);
+  const [open,setOpen]=useState(false),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
+  useEffect(()=>{if(!allowed)return;const handler=()=>setOpen(true);window.addEventListener('motyq:open-capture',handler);return()=>window.removeEventListener('motyq:open-capture',handler);},[allowed]);
+  useEffect(()=>{if(!open||!allowed)return;let alive=true;setLoading(true);setMessage('');setDirty(false);setMonth(blank(nowPeriod()));setMonths([]);setTab('report');listCaptureMonths(company).then(items=>{if(alive){setMonths(items);setMonth(items[0]||blank(nowPeriod()));}}).catch(e=>{if(alive)setMessage('Falha ao consultar: '+e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[open,allowed,company]);
+  if(!allowed||!open)return null;
+  const locked=month.status==='closed'||loading;
+  const t=totals(month.stores),goal=month.stores.reduce((n,s)=>n+s.a*s.target,0),goalRate=t.a?goal/t.a:0;
+  const mismatches=month.stores.filter(hasMismatch).length;
+  const prior=months.find(m=>m.period<month.period);
+  const changeStores=(stores:CaptureStore[])=>{setMonth(m=>({...m,stores}));setDirty(true);};
+  const select=(p:string)=>{if(!validPeriod(p))return;if(dirty&&!window.confirm('Descartar alterações não salvas?'))return;setMonth(months.find(m=>m.period===p)||blank(p));setExpanded(null);setDirty(false);setMessage('');};
+  const close=()=>{if(!loading&&(!dirty||window.confirm('Descartar alterações não salvas?')))setOpen(false);};
+  const update=async(action:'save'|'close'|'reopen')=>{
+    if(action==='close'&&!window.confirm('Fechar esta competência e bloquear alterações?'))return;
+    if(action==='reopen'&&!window.confirm('Reabrir competência fechada?'))return;
+    setLoading(true);setMessage('');
+    try{
+      await writeCaptureMonth(company,month,action,user.email);
+      const next=await listCaptureMonths(company);
+      setMonths(next);setMonth(next.find(m=>m.period===month.period)||month);setDirty(false);setMessage('Competência atualizada.');
+    }catch(e){setMessage(e instanceof Error?e.message:'Não foi possível salvar.');}finally{setLoading(false);}
+  };
+  const importFile=async(file:File)=>{setLoading(true);setMessage('');try{const stores=await importCaptureWorkbook(file);if(window.confirm('Importar '+stores.length+' unidades? Os dados em edição serão substituídos.')){changeStores(stores);setTab('report');setMessage('Importado. Confira e clique em Salvar.');}}catch(e){setMessage(e instanceof Error?e.message:'Arquivo inválido.');}finally{setLoading(false);}};
+  const editStore=(i:number,s:CaptureStore)=>changeStores(month.stores.map((old,j)=>j===i?s:old));
+  return <div className="fixed inset-0 z-[9999] overflow-auto bg-slate-100 p-3 md:p-6 text-slate-900" role="dialog" aria-modal="true" aria-label="MOTYQ Capture">
+    <style>{'@media print {body:has(#capture-report) > *:not(#root){display:none!important} body:has(#capture-report) #root *{visibility:hidden} body:has(#capture-report) #capture-report,body:has(#capture-report) #capture-report *{visibility:visible} body:has(#capture-report) #capture-report{position:absolute;inset:0;background:white;padding:0;overflow:visible} body:has(#capture-report) .capture-no-print{display:none!important}}'}</style>
+    <main id="capture-report" className="mx-auto max-w-7xl space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#153d4c] p-5 text-white">
+        <div><div className="flex items-center gap-2 text-xs font-bold tracking-widest text-teal-200"><BarChart3 size={18}/> MOTYQ CAPTURE</div><h1 className="mt-2 text-2xl font-bold">Gestão de captação</h1><p className="text-sm text-slate-200">Competência {month.period} · {month.status==='closed'?'Fechada':'Em aberto'}</p></div>
+        <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2"><X size={20}/></button>
+      </header>
+      <div className="capture-no-print flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 shadow-sm">
+        <label className="text-xs font-bold">Competência <input className="ml-2 rounded-md border p-1" type="month" value={month.period} disabled={loading} onChange={e=>select(e.target.value)}/></label>
+        <select aria-label="Histórico de meses" className={btn} value={months.some(m=>m.period===month.period)?month.period:''} disabled={loading} onChange={e=>select(e.target.value)}><option value="">Selecionar salvo</option>{months.map(m=><option key={m.period} value={m.period}>{m.period} · {m.status==='closed'?'Fechado':'Aberto'}</option>)}</select>
+        <label className={btn+' cursor-pointer'}><Upload size={14} className="inline mr-1"/> Importar Excel<input className="hidden" type="file" accept=".xlsx,.xls" disabled={locked} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f&&!locked)void importFile(f);}}/></label>
+        <button className={btn} disabled={locked||!!month.stores.length||!prior} onClick={()=>prior&&changeStores(zeroStores(prior.stores))}>Copiar cadastro anterior</button>
+        <button className={btn} disabled={locked} onClick={()=>void update('save')}><Save size={14} className="inline mr-1"/>Salvar</button>
+        <button className={btn} disabled={locked||!month.stores.length} onClick={()=>void update('close')}><Lock size={14} className="inline mr-1"/>Fechar mês</button>
+        {user.role==='admin'&&month.status==='closed'&&<button className={btn} disabled={loading} onClick={()=>void update('reopen')}>Reabrir mês</button>}
+        <button className={btn} onClick={()=>{setTab('report');window.setTimeout(()=>window.print(),100);}}><Printer size={14} className="inline mr-1"/>Relatório / PDF</button>
+        {dirty&&<span className="text-xs font-semibold text-amber-700">Alterações não salvas</span>}
+      </div>
+      {message&&<p role="status" className="capture-no-print rounded-xl border bg-white p-3 text-sm">{message}</p>}
+      {loading&&<p className="capture-no-print text-sm">Carregando…</p>}
+      <nav className="capture-no-print flex gap-2">{(['report','edit','history'] as const).map((v,i)=><button key={v} className={btn+(tab===v?' !bg-teal-700 !text-white':'')} onClick={()=>setTab(v)}>{['Dashboard e relatório','Alimentar dados','Histórico'][i]}</button>)}</nav>
+      {tab==='report'&&<>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{[['Avaliados',int(t.a)],['Comprados',int(t.c)],['Utilizados',int(t.u)],['Captados',int(captured(t))],['Captação',pct(conversion(t))]].map(([label,value])=><div key={label} className="rounded-xl border bg-white p-4"><p className="text-xs font-bold text-slate-500">{label}</p><p className="mt-2 text-2xl font-black">{value}</p></div>)}</div>
+        <div className="rounded-xl border bg-white p-4"><p className="font-bold">Meta ponderada: {pct(goalRate)} · Faltam {int(Math.max(0,Math.ceil(goal)-captured(t)))} veículos para a meta consolidada</p><div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-teal-600" style={{width:Math.min(100,goal?captured(t)/goal*100:0)+'%'}}/></div><p className="mt-2 text-xs text-slate-500">{prior?'Variação em relação a '+prior.period+': '+((conversion(t)-conversion(totals(prior.stores)))*100).toFixed(2)+' p.p.':'Sem competência anterior salva.'}</p></div>
+        {!!mismatches&&<p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{mismatches} unidade(s) com divergência entre total oficial e vendedores. O consolidado usa os totais das unidades.</p>}
+        <section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Ranking de unidades</h2><div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Unidade','Avaliados','Utilizados','Comprados','Captados','Captação','Meta'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{[...month.stores].sort((a,b)=>captured(b)-captured(a)).map((s,i)=><tr className="border-t" key={i}><td className="p-2 font-semibold">{s.name} {hasMismatch(s)&&'⚠'}</td>{[s.a,s.u,s.c,captured(s)].map((v,j)=><td key={j} className="p-2">{int(v)}</td>)}<td className={'p-2 font-bold '+(conversion(s)>=s.target?'text-teal-700':'text-amber-700')}>{pct(conversion(s))}</td><td className="p-2">{pct(s.target)}</td></tr>)}</tbody></table></div></section>
+        <section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Ranking de vendedores</h2><div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Vendedor','Unidade','Avaliados','Captados','Captação','Meta'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{month.stores.flatMap(s=>s.people.map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a)).map((p,i)=><tr className="border-t" key={i}><td className="p-2">{p.name}</td><td className="p-2">{p.store}</td><td className="p-2">{int(p.a)}</td><td className="p-2">{int(captured(p))}</td><td className="p-2">{pct(conversion(p))}</td><td className="p-2">{pct(p.target)}</td></tr>)}</tbody></table></div></section>
+      </>}
+      {tab==='edit'&&<section className="space-y-3"><button className={btn} disabled={locked} onClick={()=>{changeStores([...month.stores,{...newRecord(),people:[]}]);setExpanded(month.stores.length);}}><Plus size={14} className="inline"/> Nova unidade</button>{month.stores.map((s,i)=><div key={i} className="rounded-xl border bg-white p-4"><button className="w-full text-left font-bold" onClick={()=>setExpanded(expanded===i?null:i)}>{s.name||'Nova unidade'} · {int(captured(s))} captados · {s.people.length} vendedores</button>{expanded===i&&<div className="mt-4 space-y-3"><RecordEditor record={s} disabled={locked} change={r=>editStore(i,{...r,people:s.people})}/><button className={btn} disabled={locked} onClick={()=>{if(window.confirm('Remover esta unidade?')){changeStores(month.stores.filter((_,j)=>i!==j));setExpanded(null);}}}>Excluir unidade</button><h3 className="font-bold">Vendedores</h3>{s.people.map((p,j)=><div key={j} className="rounded-lg bg-slate-50 p-2"><RecordEditor record={p} disabled={locked} change={r=>editStore(i,{...s,people:s.people.map((old,k)=>k===j?r:old)})}/><button className={btn+' mt-2'} disabled={locked} onClick={()=>editStore(i,{...s,people:s.people.filter((_,k)=>k!==j)})}>Remover vendedor</button></div>)}<button className={btn} disabled={locked} onClick={()=>editStore(i,{...s,people:[...s.people,newRecord()]})}>Adicionar vendedor</button></div>}</div>)}</section>}
+      {tab==='history'&&<section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Evolução mensal</h2>{months.map(m=>{const v=totals(m.stores);return <button key={m.period} className="block w-full border-t p-3 text-left" onClick={()=>{select(m.period);setTab('report');}}><span className="font-bold">{m.period}</span> · {int(v.a)} avaliações · {int(captured(v))} captados · {pct(conversion(v))}<span className="ml-2 text-xs text-slate-500">{m.status==='closed'?'Fechado':'Aberto'}</span></button>;})}</section>}
+    </main>
+  </div>;
+}
