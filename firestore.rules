@@ -195,11 +195,16 @@ service cloud.firestore {
     }
 
     function captureGrant(data) {
-      return data.get('dmsPermissionOverrides', {}).get('captureManage', false);
+      return data.get('dmsPermissionOverrides', {}).get('captureManage', null);
     }
     function canCapture(companyId) {
-      return isAdmin() || (isActive() && role() in ['manager','pricing'] && companyId == myCompany() &&
-        captureGrant(profile()) == true);
+      return isAdmin() || (isActive() && companyId == myCompany() &&
+        (role() in ['manager','pricing'] ||
+          (role() in ['seller','user'] && profile().get('pricingDeskAccess', false) == true)) &&
+        (captureGrant(profile()) == true ||
+          (captureGrant(profile()) == null && companyId == 'abrao-reze' &&
+            request.auth.token.email == 'reinaldo.ribas@abraoreze.com.br' &&
+            profile().get('pricingDeskAccess', false) == true)));
     }
     function validCaptureMonth(companyId, period) {
       let d = request.resource.data;
@@ -234,7 +239,7 @@ service cloud.firestore {
         sameCompany(request.resource.data) &&
         request.resource.data.companyId == myCompany() &&
         request.resource.data.email == email &&
-        captureGrant(request.resource.data) == false &&
+        captureGrant(request.resource.data) != true &&
         request.resource.data.role in ['manager', 'seller', 'user', 'reception', 'evaluator']
       );
 
