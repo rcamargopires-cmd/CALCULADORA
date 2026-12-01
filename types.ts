@@ -19,6 +19,7 @@ export type DmsPermissionKey =
   | 'afterSalesView'
   | 'workshopView'
   | 'assetsView'
+  | 'captureManage'
   | 'reportsView'
   | 'diagnostics'
   | 'usersManage';
