@@ -198,8 +198,8 @@ service cloud.firestore {
       return data.get('dmsPermissionOverrides', {}).get('captureManage', false);
     }
     function canCapture(companyId) {
-      return isAdmin() || (isActive() && role() == 'manager' && companyId == myCompany() &&
-        profile().get('pricingDeskOnly', false) != true && captureGrant(profile()) == true);
+      return isAdmin() || (isActive() && role() in ['manager','pricing'] && companyId == myCompany() &&
+        captureGrant(profile()) == true);
     }
     function validCaptureMonth(companyId, period) {
       let d = request.resource.data;
