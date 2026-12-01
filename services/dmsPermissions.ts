@@ -89,7 +89,7 @@ const applyOverrides=(base:DmsPermissions,user?:Partial<User>|null):DmsPermissio
     const value=user.dmsPermissionOverrides[option.key];
     if(typeof value==='boolean')(next as any)[option.key]=value;
   }
-  next.captureManage=user?.role==='manager'&&!user.pricingDeskOnly&&user.dmsPermissionOverrides.captureManage===true;
+  next.captureManage=(user?.role==='manager'||user?.role==='pricing')&&user.dmsPermissionOverrides.captureManage===true;
   if(next.stockWrite)next.stockView=true;
   if(next.prepRequest||next.prepApprove)next.prepView=true;
   if(next.financeCreate||next.financeSettle)next.financeView=true;
