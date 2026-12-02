@@ -31,6 +31,15 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
     return raw?JSON.parse(raw) as CaptureMonth[]:[];
   };
   const [rankingStore,setRankingStore]=useState('');
+  // Indicadores de estoque real são uma referência separada do consolidado oficial da mesa.
+  // Mantidos por competência e usuário, sem alterar os totais de captação do sistema.
+  const realStockKey='motyq:capture:real-stock:v1:'+company+':'+String(user.email||'').toLowerCase();
+  type RealStock={evaluated:number;toEnter:number;inStock:number};
+  const [realStockMonths,setRealStockMonths]=useState<Record<string,RealStock>>(()=>{
+    try{return JSON.parse(localStorage.getItem(realStockKey)||'{}') as Record<string,RealStock>;}catch{return {};}
+  });
+  const [editingStock,setEditingStock]=useState(false);
+  const [draftStock,setDraftStock]=useState<RealStock>({evaluated:2256,toEnter:124,inStock:384});
   const [rankingSeller,setRankingSeller]=useState('');
   const [open,setOpen]=useState(embedded),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
   useEffect(()=>{if(!allowed)return;const handler=()=>setOpen(true);window.addEventListener('motyq:open-capture',handler);return()=>window.removeEventListener('motyq:open-capture',handler);},[allowed]);
@@ -39,7 +48,19 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
   const locked=month.status==='closed'||loading;
   const t=totals(month.stores),goal=Math.ceil(t.a*MESA_TARGET),goalRate=MESA_TARGET;
   const done=captured(t),den=Math.max(1,goal,done),buy=t.c/den*100,used=t.u/den*100,missing=Math.max(0,goal-done);
-  const mismatches=month.stores.filter(hasMismatch).length;
+  const exampleStock:RealStock={evaluated:2256,toEnter:124,inStock:384};
+  const realStock=realStockMonths[month.period]||(month.period==='2026-11'?exampleStock:undefined);
+  const realStockIsReference=month.period==='2026-11'&&!realStockMonths[month.period];
+  const realStockRate=realStock&&realStock.evaluated>0?(realStock.toEnter+realStock.inStock)/realStock.evaluated:null;
+  const saveRealStock=()=>{
+    if(![draftStock.evaluated,draftStock.toEnter,draftStock.inStock].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000)){
+      setMessage('Informe quantidades válidas e não negativas para Estoque Real.');return;
+    }
+    const updated={...realStockMonths,[month.period]:draftStock};
+    try{localStorage.setItem(realStockKey,JSON.stringify(updated));setRealStockMonths(updated);setEditingStock(false);setMessage('Estoque Real salvo neste navegador para '+month.period+'.');}
+    catch{setMessage('Não foi possível salvar o Estoque Real neste navegador.');}
+  };
+    const mismatches=month.stores.filter(hasMismatch).length;
   const prior=months.find(m=>m.period<month.period);
   const rankingStores=month.stores.map(s=>s.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const sellerRows=month.stores.filter(s=>!rankingStore||s.name===rankingStore).flatMap(s=>s.people.filter(p=>p.a!==0||captured(p)!==0).map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a));
@@ -99,6 +120,27 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
       <nav className="capture-no-print flex gap-2">{(['report','edit','history'] as const).map((v,i)=><button key={v} className={btn+(tab===v?' !bg-teal-700 !text-white':'')} onClick={()=>setTab(v)}>{['Dashboard e relatório','Alimentar dados','Histórico'][i]}</button>)}</nav>
       {tab==='report'&&<>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{[['Avaliados',int(t.a)],['Comprados',int(t.c)],['Utilizados',int(t.u)],['Captados',int(captured(t))],['Captação',pct(conversion(t))]].map(([label,value])=><div key={label} className="rounded-xl border bg-white p-4"><p className="text-xs font-bold text-slate-500">{label}</p><p className="mt-2 text-2xl font-black">{value}</p></div>)}</div>
+        <section className="rounded-xl border border-emerald-200 bg-white p-4" aria-label="Indicadores de estoque real">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div><h2 className="text-sm font-black uppercase tracking-wide text-[#153f51]">Estoque Real</h2>
+              <p className="text-xs text-slate-500">Dados informados separadamente dos indicadores da mesa · competência {month.period}</p></div>
+            {!editingStock&&<button type="button" className={btn+' capture-no-print'} onClick={()=>{setDraftStock(realStock||{evaluated:2256,toEnter:124,inStock:384});setEditingStock(true);}}>{realStockMonths[month.period]?'Editar Estoque Real':'Confirmar Estoque Real'}</button>}
+          </div>
+          {editingStock?<div className="capture-no-print space-y-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {([['evaluated','Avaliados'],['toEnter','Blá Entrar'],['inStock','VBA Estoque']] as const).map(([field,label])=><label key={field} className="text-xs font-bold text-slate-700">{label}
+                <input type="number" min="0" step="1" className={input+' mt-1 w-full'} value={draftStock[field]} onChange={e=>setDraftStock(v=>({...v,[field]:Number(e.target.value)}))}/>
+              </label>)}
+              <div className="rounded-lg bg-emerald-50 p-2"><p className="text-xs font-bold text-slate-600">Captação</p><p className="mt-1 text-xl font-black text-emerald-800">{draftStock.evaluated>0?Math.round((draftStock.toEnter+draftStock.inStock)/draftStock.evaluated*100)+'%':'—'}</p></div>
+            </div>
+            <div className="flex gap-2"><button type="button" className={btn+' !bg-emerald-700 !text-white'} onClick={saveRealStock}>Salvar Estoque Real</button><button type="button" className={btn} onClick={()=>setEditingStock(false)}>Cancelar</button></div>
+            <p className="text-xs text-amber-800">Os valores iniciais reproduzem a referência enviada (2.256, 124 e 384). Confirme a competência antes de salvar. Armazenamento local, não compartilhado com outros usuários.</p>
+          </div>:<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {([['Avaliados',realStock?int(realStock.evaluated):'—'],['Blá Entrar',realStock?int(realStock.toEnter):'—'],['VBA Estoque',realStock?int(realStock.inStock):'—'],['Captação',realStockRate===null?'—':Math.round(realStockRate*100)+'%']] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-emerald-50/30 p-3"><p className="text-xs font-bold text-slate-600">{label}</p><p className="mt-2 text-xl font-black text-slate-950">{value}</p></div>)}
+          </div>}
+          {realStockIsReference&&<p className="mt-2 text-xs font-semibold text-amber-800">Referência recebida para conferência. Clique em Confirmar Estoque Real para salvar os valores de novembro de 2026.</p>}
+          <p className="mt-2 text-xs text-slate-500">Captação do Estoque Real = (Blá Entrar + VBA Estoque) ÷ Avaliados. Salvos neste navegador por competência.</p>
+        </section>
         <section className="rounded-2xl border border-teal-100 bg-gradient-to-br from-white to-teal-50 p-6 print:bg-white">
           <div className="flex flex-wrap justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-widest text-teal-700">Mesa de precificação</p><h2 className="mt-1 text-2xl font-black">Realizado x meta</h2><p className="text-sm text-slate-500">Comprados + utilizados · referência consolidada de 20%</p></div><span className="self-start rounded-lg bg-teal-100 px-3 py-2 text-xs font-black text-teal-800">META 20%</span></div>
           <div className="mt-6 grid items-center gap-6 md:grid-cols-[220px_1fr]">
