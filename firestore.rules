@@ -215,6 +215,29 @@ service cloud.firestore {
         d.status in ['open','closed'] && (d.status == 'open' || d.stores.size() > 0) &&
         d.revision is int && d.revision > 0 && d.updatedAt == request.time && d.updatedBy == request.auth.token.email;
     }
+    function validQuotationBuyer(companyId, buyerId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id','companyId','name','store','phone','city','interests','notes','active','revision','updatedBy','updatedAt']) &&
+        d.keys().hasAll(['id','companyId','name','store','phone','city','interests','notes','active','revision','updatedBy','updatedAt']) &&
+        d.id == buyerId && d.companyId == companyId &&
+        d.name is string && d.name.size() > 0 && d.name.size() <= 120 &&
+        d.store is string && d.store.size() <= 120 &&
+        d.phone is string && d.phone.size() <= 40 &&
+        d.city is string && d.city.size() <= 120 &&
+        d.interests is string && d.interests.size() <= 200 &&
+        d.notes is string && d.notes.size() <= 500 &&
+        d.active is bool && d.revision is int && d.revision > 0 &&
+        d.updatedBy == request.auth.token.email && d.updatedAt == request.time;
+    }
+    match /capture_companies/{companyId}/buyers/{buyerId} {
+      allow read: if canCapture(companyId);
+      allow create: if canCapture(companyId) && validQuotationBuyer(companyId,buyerId) && request.resource.data.revision == 1;
+      allow update: if canCapture(companyId) && validQuotationBuyer(companyId,buyerId) &&
+        resource.data.companyId == companyId && resource.data.id == buyerId &&
+        request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+    }
+
     match /capture_companies/{companyId}/months/{period} {
       allow read: if canCapture(companyId);
       allow create: if canCapture(companyId) && validCaptureMonth(companyId, period) && request.resource.data.revision == 1;
