@@ -48,7 +48,9 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
   const locked=month.status==='closed'||loading;
   const t=totals(month.stores),goal=Math.ceil(t.a*MESA_TARGET),goalRate=MESA_TARGET;
   const done=captured(t),den=Math.max(1,goal,done),buy=t.c/den*100,used=t.u/den*100,missing=Math.max(0,goal-done);
-  const realStock=realStockMonths[month.period];
+  const exampleStock:RealStock={evaluated:2256,toEnter:124,inStock:384};
+  const realStock=realStockMonths[month.period]||(month.period==='2026-11'?exampleStock:undefined);
+  const realStockIsReference=month.period==='2026-11'&&!realStockMonths[month.period];
   const realStockRate=realStock&&realStock.evaluated>0?(realStock.toEnter+realStock.inStock)/realStock.evaluated:null;
   const saveRealStock=()=>{
     if(![draftStock.evaluated,draftStock.toEnter,draftStock.inStock].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000)){
@@ -122,7 +124,7 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div><h2 className="text-sm font-black uppercase tracking-wide text-[#153f51]">Estoque Real</h2>
               <p className="text-xs text-slate-500">Dados informados separadamente dos indicadores da mesa · competência {month.period}</p></div>
-            {!editingStock&&<button type="button" className={btn+' capture-no-print'} onClick={()=>{setDraftStock(realStock||{evaluated:2256,toEnter:124,inStock:384});setEditingStock(true);}}>{realStock?'Editar Estoque Real':'Informar Estoque Real'}</button>}
+            {!editingStock&&<button type="button" className={btn+' capture-no-print'} onClick={()=>{setDraftStock(realStock||{evaluated:2256,toEnter:124,inStock:384});setEditingStock(true);}}>{realStockMonths[month.period]?'Editar Estoque Real':'Confirmar Estoque Real'}</button>}
           </div>
           {editingStock?<div className="capture-no-print space-y-3">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -136,6 +138,7 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
           </div>:<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {([['Avaliados',realStock?int(realStock.evaluated):'—'],['Blá Entrar',realStock?int(realStock.toEnter):'—'],['VBA Estoque',realStock?int(realStock.inStock):'—'],['Captação',realStockRate===null?'—':Math.round(realStockRate*100)+'%']] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-emerald-50/30 p-3"><p className="text-xs font-bold text-slate-600">{label}</p><p className="mt-2 text-xl font-black text-slate-950">{value}</p></div>)}
           </div>}
+          {realStockIsReference&&<p className="mt-2 text-xs font-semibold text-amber-800">Referência recebida para conferência. Clique em Confirmar Estoque Real para salvar os valores de novembro de 2026.</p>}
           <p className="mt-2 text-xs text-slate-500">Captação do Estoque Real = (Blá Entrar + VBA Estoque) ÷ Avaliados. Salvos neste navegador por competência.</p>
         </section>
         <section className="rounded-2xl border border-teal-100 bg-gradient-to-br from-white to-teal-50 p-6 print:bg-white">
