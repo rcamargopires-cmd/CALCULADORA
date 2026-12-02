@@ -1,4 +1,5 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
+import {Bar,BarChart,CartesianGrid,Legend,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {BarChart3,X,Upload,Save,Lock,Plus,Printer} from 'lucide-react';
 import {User} from '../types';
 import {companyIdForUser} from '../services/companyService';
@@ -29,6 +30,8 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
     const raw=sessionStorage.getItem(previewKey);
     return raw?JSON.parse(raw) as CaptureMonth[]:[];
   };
+  const [rankingStore,setRankingStore]=useState('');
+  const [rankingSeller,setRankingSeller]=useState('');
   const [open,setOpen]=useState(embedded),[months,setMonths]=useState<CaptureMonth[]>([]),[month,setMonth]=useState<CaptureMonth>(blank(nowPeriod())),[loading,setLoading]=useState(false),[dirty,setDirty]=useState(false),[message,setMessage]=useState(''),[tab,setTab]=useState<'report'|'edit'|'history'>('report'),[expanded,setExpanded]=useState<number|null>(null);
   useEffect(()=>{if(!allowed)return;const handler=()=>setOpen(true);window.addEventListener('motyq:open-capture',handler);return()=>window.removeEventListener('motyq:open-capture',handler);},[allowed]);
   useEffect(()=>{if(!open||!allowed)return;let alive=true;setLoading(true);setMessage('');setDirty(false);setMonth(blank(nowPeriod()));setMonths([]);setTab('report');readMonths().then(items=>{if(alive){setMonths(items);setMonth(items[0]||blank(nowPeriod()));}}).catch(e=>{if(alive)setMessage('Falha ao consultar: '+e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[open,allowed,company,previewMode,previewKey]);
@@ -38,6 +41,11 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
   const done=captured(t),den=Math.max(1,goal,done),buy=t.c/den*100,used=t.u/den*100,missing=Math.max(0,goal-done);
   const mismatches=month.stores.filter(hasMismatch).length;
   const prior=months.find(m=>m.period<month.period);
+  const rankingStores=month.stores.map(s=>s.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const sellerRows=month.stores.filter(s=>!rankingStore||s.name===rankingStore).flatMap(s=>s.people.map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a));
+  const sellerNames=[...new Set(sellerRows.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const filteredSellers=sellerRows.filter(p=>!rankingSeller||p.name===rankingSeller);
+  const sellerChart=filteredSellers.slice(0,10).map(p=>({name:p.name,loja:p.store,avaliados:p.a,captados:captured(p),taxa:conversion(p)}));
   const changeStores=(stores:CaptureStore[])=>{setMonth(m=>({...m,stores}));setDirty(true);};
   const select=(p:string)=>{if(!validPeriod(p))return;if(dirty&&!window.confirm('Descartar alterações não salvas?'))return;setMonth(months.find(m=>m.period===p)||blank(p));setExpanded(null);setDirty(false);setMessage('');};
   const close=()=>{if(!loading&&(!dirty||window.confirm('Descartar alterações não salvas?'))){setOpen(false);onExit?.();}};
@@ -98,7 +106,40 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
         </section>
         {!!mismatches&&<p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{mismatches} unidade(s) com divergência entre total oficial e vendedores. O consolidado usa os totais das unidades.</p>}
         <section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Ranking de unidades</h2><div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Unidade','Avaliados','Utilizados','Comprados','Captados','Captação','Ref. mesa'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{[...month.stores].sort((a,b)=>captured(b)-captured(a)).map((s,i)=><tr className="border-t" key={i}><td className="p-2 font-semibold">{s.name} {hasMismatch(s)&&'⚠'}</td>{[s.a,s.u,s.c,captured(s)].map((v,j)=><td key={j} className="p-2">{int(v)}</td>)}<td className={'p-2 font-bold '+(conversion(s)>=MESA_TARGET?'text-teal-700':'text-amber-700')}>{pct(conversion(s))}</td><td className="p-2">{pct(MESA_TARGET)}</td></tr>)}</tbody></table></div></section>
-        <section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Ranking de vendedores</h2><div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Vendedor','Unidade','Avaliados','Captados','Captação'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{month.stores.flatMap(s=>s.people.map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a)).map((p,i)=><tr className="border-t" key={i}><td className="p-2">{p.name}</td><td className="p-2">{p.store}</td><td className="p-2">{int(p.a)}</td><td className="p-2">{int(captured(p))}</td><td className="p-2">{pct(conversion(p))}</td></tr>)}</tbody></table></div></section>
+        <section className="rounded-xl border bg-white p-4">
+          <h2 className="text-lg font-bold">Ranking de vendedores</h2>
+          <div className="capture-no-print mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-bold text-slate-700">Filtrar por loja
+              <select aria-label="Filtrar ranking por loja" className={input+' mt-1 w-full'} value={rankingStore} onChange={e=>{setRankingStore(e.target.value);setRankingSeller('');}}>
+                <option value="">Todas as lojas</option>{rankingStores.map((name,i)=><option key={i} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-slate-700">Filtrar por vendedor
+              <select aria-label="Filtrar ranking por vendedor" className={input+' mt-1 w-full'} value={sellerNames.includes(rankingSeller)?rankingSeller:''} onChange={e=>setRankingSeller(e.target.value)}>
+                <option value="">Todos os vendedores</option>{sellerNames.map(name=><option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="mt-3 text-xs text-slate-600">{filteredSellers.length} vendedor(es) · {int(filteredSellers.reduce((a,p)=>a+p.a,0))} avaliações · {int(filteredSellers.reduce((a,p)=>a+captured(p),0))} captados</p>
+          {!!sellerChart.length&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <h3 className="text-sm font-bold text-slate-800">{rankingSeller?'Desempenho do vendedor':'Top 10 vendedores por captação'}</h3>
+            <p className="mb-3 text-xs text-slate-500">Comparativo de avaliados e captados na seleção atual</p>
+            <div className="h-72 w-full" role="img" aria-label="Gráfico de avaliações e captações dos vendedores filtrados">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={sellerChart} margin={{top:5,right:8,bottom:65,left:0}}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false}/>
+                  <XAxis dataKey="name" angle={-35} textAnchor="end" interval={0} height={80} tick={{fontSize:10}} tickFormatter={name=>String(name).length>18?String(name).slice(0,18)+'…':name}/>
+                  <YAxis allowDecimals={false} tick={{fontSize:11}} width={35}/>
+                  <Tooltip formatter={(value,name)=>[int(Number(value)),name]} labelFormatter={(_,payload)=>payload?.[0]?.payload?.name||''}/>
+                  <Legend verticalAlign="top" height={28}/>
+                  <Bar name="Avaliados" dataKey="avaliados" fill="#2563eb" radius={[4,4,0,0]}/>
+                  <Bar name="Captados" dataKey="captados" fill="#0f766e" radius={[4,4,0,0]}/>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>}
+          <div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Vendedor','Unidade','Avaliados','Captados','Captação'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{filteredSellers.map((p,i)=><tr className="border-t" key={p.store+'-'+p.name+'-'+i}><td className="p-2">{p.name}</td><td className="p-2">{p.store}</td><td className="p-2">{int(p.a)}</td><td className="p-2">{int(captured(p))}</td><td className="p-2">{pct(conversion(p))}</td></tr>)}</tbody></table>{!filteredSellers.length&&<p className="p-4 text-sm text-slate-500">Nenhum vendedor encontrado para o filtro selecionado.</p>}</div>
+        </section>
       </>}
       {tab==='edit'&&<section className="space-y-3"><button className={btn} disabled={locked} onClick={()=>{changeStores([...month.stores,{...newRecord(),people:[]}]);setExpanded(month.stores.length);}}><Plus size={14} className="inline"/> Nova unidade</button>{month.stores.map((s,i)=><div key={i} className="rounded-xl border bg-white p-4"><button className="w-full text-left font-bold" onClick={()=>setExpanded(expanded===i?null:i)}>{s.name||'Nova unidade'} · {int(captured(s))} captados · {s.people.length} vendedores</button>{expanded===i&&<div className="mt-4 space-y-3"><RecordEditor record={s} disabled={locked} change={r=>editStore(i,{...r,people:s.people})}/><button className={btn} disabled={locked} onClick={()=>{if(window.confirm('Remover esta unidade?')){changeStores(month.stores.filter((_,j)=>i!==j));setExpanded(null);}}}>Excluir unidade</button><h3 className="font-bold">Vendedores</h3>{s.people.map((p,j)=><div key={j} className="rounded-lg bg-slate-50 p-2"><RecordEditor record={p} disabled={locked} change={r=>editStore(i,{...s,people:s.people.map((old,k)=>k===j?r:old)})}/><button className={btn+' mt-2'} disabled={locked} onClick={()=>editStore(i,{...s,people:s.people.filter((_,k)=>k!==j)})}>Remover vendedor</button></div>)}<button className={btn} disabled={locked} onClick={()=>editStore(i,{...s,people:[...s.people,newRecord()]})}>Adicionar vendedor</button></div>}</div>)}</section>}
       {tab==='history'&&<section className="rounded-xl border bg-white p-4"><h2 className="text-lg font-bold">Evolução mensal</h2>{months.map(m=>{const v=totals(m.stores);return <button key={m.period} className="block w-full border-t p-3 text-left" onClick={()=>{select(m.period);setTab('report');}}><span className="font-bold">{m.period}</span> · {int(v.a)} avaliações · {int(captured(v))} captados · {pct(conversion(v))}<span className="ml-2 text-xs text-slate-500">{m.status==='closed'?'Fechado':'Aberto'}</span></button>;})}</section>}
