@@ -94,7 +94,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    catch{setNotice('Não foi possível salvar o cadastro de lojistas neste navegador.');}
  };
  const saveBuyerRecord=()=>{
-   const cleaned={...buyerForm,name:buyerForm.name.trim().replace(/\\s+/g,' '),store:buyerForm.store.trim(),phone:buyerForm.phone.trim(),city:buyerForm.city.trim(),interests:buyerForm.interests.trim(),notes:buyerForm.notes.trim()};
+   const cleaned={...buyerForm,name:buyerForm.name.trim().replace(/\s+/g,' '),store:buyerForm.store.trim(),phone:buyerForm.phone.trim(),city:buyerForm.city.trim(),interests:buyerForm.interests.trim(),notes:buyerForm.notes.trim()};
    if(!cleaned.name){setNotice('Informe o nome do lojista.');return;}
    if(directory.some(r=>r.id!==cleaned.id&&normalizeBuyer(r.name)===normalizeBuyer(cleaned.name))){
      setNotice('Já existe um lojista com esse nome. Edite o cadastro existente para evitar duplicidade.');return;
