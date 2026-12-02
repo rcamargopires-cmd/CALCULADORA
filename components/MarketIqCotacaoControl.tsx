@@ -5,6 +5,8 @@ import type {User} from '../types';
 import {companyIdForUser} from '../services/companyService';
 import {buyerNameKey,importQuotationBuyers,saveQuotationBuyer,watchQuotationBuyers} from '../services/quotationBuyerCloud';
 import type {QuotationBuyer} from '../services/quotationBuyerCloud';
+import {INITIAL_PERIODS,listenQuotations,listenQuotationPeriods,migrateQuotations,quoteFingerprint,setQuotationPeriod,updateQuotationTasks,writeQuotation} from '../services/quotationWorkspaceCloud';
+import type {SharedQuotation,QuotationRecord,QuotationTasks} from '../services/quotationWorkspaceCloud';
 
 type BuyerRecord=QuotationBuyer;
 const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
@@ -15,12 +17,7 @@ const whatsappHref=(phone:string)=>{
  if((digits.length===12||digits.length===13)&&digits.startsWith('55'))return 'https://wa.me/'+digits;
  return '';
 };
-type Quotation = {
- id:string; date:string; plate:string; model:string; year:string; km:number;
- paid:number; quoted:number; fipe:number; buyer:string; company:string; appraiser:string;
- days:string; status:string; delivery:string; tax:number; gross:number; repasseMargin:number;
- rate:number; commission:number; invoicedAt:string; invoiced:string;
-};
+type Quotation=SharedQuotation;
 const columns=['DATA','PLACA','MODELO','ANO/MOD','KM','VALOR PAGO','VALOR CALÇADO','FIPE','LOJISTA','EMPRESA','AVALIADOR','DIAS CALÇADOS','STATUS','Previsão de entrega','Imposto','Margem Bruta','Margem Repasse','%','Comissão','Data Faturado','Faturado'];
 const number=(x:unknown):number=>{if(typeof x==='number')return Number.isFinite(x)?x:0;const s=String(x??'').trim().replace(/R\$|\s/g,'');if(!s)return 0;const normalized=s.includes(',')?s.replace(/\./g,'').replace(',','.'):s;return Number(normalized)||0;};
 const asText=(x:unknown)=>String(x??'').trim();
@@ -51,7 +48,7 @@ const FOLLOWUP_DEFAULTS:FollowupPeriods={reassess:7,entry:2,contact:3};
 const FOLLOWUP_KINDS:FollowupKind[]=['entry','contact','reassess'];
 const todayLocal=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const daysSince=(start:string)=>{
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start))return null;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start))return null;
  const [y,m,d]=start.split('-').map(Number);
  const startTime=Date.UTC(y,m-1,d),test=new Date(startTime);
  if(test.getUTCFullYear()!==y||test.getUTCMonth()!==m-1||test.getUTCDate()!==d)return null;
@@ -80,9 +77,15 @@ const parse=(buffer:ArrayBuffer):Quotation[]=>{
 };
 export default function MarketIqCotacaoControl({user}:{user:User}){
  const key='motyq:cotacao-control:v1:'+companyIdForUser(user)+':'+String(user.email||'').toLowerCase();
- const [items,setItems]=useState<Quotation[]>(()=>{
-  try{return JSON.parse(localStorage.getItem(key)||'[]') as Quotation[];}catch{return [];}
+ const [localBackup]=useState<Quotation[]>(()=>{
+   try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
  });
+ const [items,setItems]=useState<QuotationRecord[]>([]);
+ const [quoteStatus,setQuoteStatus]=useState<'loading'|'ready'|'error'>('loading');
+ const [quoteError,setQuoteError]=useState('');
+ const [quoteBusy,setQuoteBusy]=useState(false);
+ const [progress,setProgress]=useState('');
+ const [draft,setDraft]=useState<Quotation|null>(null);
  const company=companyIdForUser(user);
  const email=String(user.email||'').toLowerCase();
  const buyerKey=key+':buyers';
@@ -153,27 +156,48 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const directoryMatches=directory.filter(r=>[r.name,r.store,r.city,r.phone,r.interests].join(' ').toLocaleLowerCase('pt-BR').includes(buyerSearch.toLocaleLowerCase('pt-BR'))).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
  const legacyPendingCount=legacyBuyers.filter(r=>r.name.trim()&&!directory.some(x=>buyerNameKey(x.name)===buyerNameKey(r.name))).length;
  const followupKey=key+':followups';
- const settingsKey=key+':followup-settings';
- const [periods,setPeriods]=useState<FollowupPeriods>(()=>{
-   try{const v=JSON.parse(localStorage.getItem(settingsKey)||'{}');return {...FOLLOWUP_DEFAULTS,...v};}
-   catch{return {...FOLLOWUP_DEFAULTS};}
+ const [localChecks]=useState<Record<string,QuotationTasks>>(()=>{
+   try{return JSON.parse(localStorage.getItem(followupKey)||'{}');}catch{return {};}
  });
- const [checks,setChecks]=useState<Record<string,FollowupChecks>>(()=>{
-   try{return JSON.parse(localStorage.getItem(followupKey)||'{}') as Record<string,FollowupChecks>;}
-   catch{return {};}
- });
+ const [periods,setPeriods]=useState<FollowupPeriods>({...FOLLOWUP_DEFAULTS});
+ const [periodStatus,setPeriodStatus]=useState<'loading'|'ready'|'error'>('loading');
  const [attentionOnly,setAttentionOnly]=useState(false);
  const [settingsOpen,setSettingsOpen]=useState(false);
- const setPeriod=(kind:FollowupKind,value:number)=>{
-   if(!Number.isSafeInteger(value)||value<1||value>365){setNotice('Escolha um prazo inteiro entre 1 e 365 dias.');return;}
-   const next={...periods,[kind]:value};setPeriods(next);
-   try{localStorage.setItem(settingsKey,JSON.stringify(next));setNotice('Prazos de acompanhamento salvos neste navegador.');}
-   catch{setNotice('Não foi possível salvar os prazos neste navegador.');}
+ useEffect(()=>{
+  setQuoteStatus('loading');
+  return listenQuotations(company,rows=>{setItems(rows);setQuoteStatus('ready');setQuoteError('');},
+    err=>{setQuoteStatus('error');setQuoteError((err as Error & {code?:string}).code==='permission-denied'?'Permissão CAPTURE negada no Firebase.':'Não foi possível sincronizar as cotações.');});
+ },[company,email]);
+ useEffect(()=>{
+  setPeriodStatus('loading');
+  return listenQuotationPeriods(company,v=>{setPeriods(v);setPeriodStatus('ready');},
+   ()=>setPeriodStatus('error'));
+ },[company,email]);
+ const setPeriod=async(kind:FollowupKind,value:number)=>{
+  if(periodStatus!=='ready')return;
+  try{await setQuotationPeriod(company,email,kind,value);setNotice('Prazo salvo para a equipe.');}
+  catch(e){setNotice(e instanceof Error?e.message:'Não foi possível atualizar o prazo.');}
  };
- const setCheck=(id:string,kind:FollowupKind,done:boolean)=>{
-   const next={...checks,[id]:{...checks[id],[kind]:done?todayLocal():''}};
-   try{localStorage.setItem(followupKey,JSON.stringify(next));setChecks(next);setNotice(done?'Ação concluída e registrada.':'Ação reaberta.');}
-   catch{setNotice('Não foi possível salvar a conclusão da ação.');}
+ const checks=Object.fromEntries(items.map(r=>[r.id,r.checks||{}])) as Record<string,QuotationTasks>;
+ const setCheck=async(id:string,kind:FollowupKind,done:boolean)=>{
+  if(quoteStatus!=='ready'||quoteBusy)return;
+  const record=items.find(r=>r.id===id);if(!record)return;
+  setQuoteBusy(true);
+  try{await updateQuotationTasks(company,record,email,{...record.checks,[kind]:done?todayLocal():''});
+   setNotice(done?'Ação concluída para toda a equipe.':'Ação reaberta para toda a equipe.');}
+  catch(e){setNotice(e instanceof Error?e.message:'Não foi possível atualizar a pendência.');}
+  finally{setQuoteBusy(false);}
+ };
+ const pendingQuotationMigrationCount=localBackup.filter(r=>!items.some(x=>x.id===(r.id.startsWith('manual-')?r.id:quoteFingerprint(r)))).length;
+ const migrateLegacy=async()=>{
+  if(quoteStatus!=='ready'||quoteBusy)return;
+  if(!pendingQuotationMigrationCount){setNotice('Todos os registros deste navegador já estão compartilhados.');return;}
+  if(!window.confirm('Enviar '+pendingQuotationMigrationCount+' cotação(ões) do histórico deste navegador para a carteira compartilhada? Nenhum registro existente será substituído. Backup local preservado.'))return;
+  setQuoteBusy(true);setProgress('Migrando registros...');
+  try{const result=await migrateQuotations(company,localBackup,items,email,(n,total)=>setProgress(n+' de '+total+' processados'),localChecks);
+   setNotice(result.imported+' cotações migradas, '+result.skipped+' já existentes, '+result.failed+' falharam. Backup preservado.');}
+  catch(e){setNotice(e instanceof Error?e.message:'Migração falhou. Backup preservado.');}
+  finally{setQuoteBusy(false);setProgress('');}
  };
  const attentionFor=(r:Quotation):FollowupKind[]=>{
    if(['Faturado','Não convertido'].includes(statusOf(r)))return [];
@@ -182,26 +206,40 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    return FOLLOWUP_KINDS.filter(kind=>days>=periods[kind]&&!checks[r.id]?.[kind]);
  };
   const [query,setQuery]=useState(''),[buyer,setBuyer]=useState(''),[stage,setStage]=useState(''),[selected,setSelected]=useState(''),[notice,setNotice]=useState('');
- const save=(next:Quotation[])=>{setItems(next);try{localStorage.setItem(key,JSON.stringify(next));setNotice('Alterações salvas neste navegador.');}catch{setNotice('Sem espaço local para salvar; exporte uma cópia CSV.');}};
- const change=(id:string,patch:Partial<Quotation>)=>save(items.map(r=>{
-   if(r.id!==id)return r;
-   const updated={...r,...patch};
-   // Somente novas cotações digitadas aqui recebem cálculo automático.
-   // Linhas importadas nunca são recalculadas implicitamente.
-   if(r.id.startsWith('manual-')&&('paid' in patch||'quoted' in patch||'repasseMargin' in patch)){
-     const calc=spreadsheetCalculation(updated);
-     return {...updated,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate};
-   }
-   return updated;
- }));
- const applySheetCalculation=(r:Quotation)=>{
-   const calc=spreadsheetCalculation(r);
-   if(!calc.valid){setNotice('Informe valor pago e valor calçado maiores que zero para calcular.');return;}
-   if(!window.confirm('Aplicar imposto, margem bruta, comissão e percentual usando a matemática da planilha? O valor da Margem Repasse será preservado.'))return;
-   save(items.map(item=>item.id===r.id?{...item,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate}:item));
-   setNotice('Cálculos aplicados segundo BD_COTAÇÕES. Margem Repasse preservada.');
+ const openQuote=(r:Quotation)=>{setSelected(r.id);setDraft({...r});};
+ const change=(id:string,patch:Partial<Quotation>)=>{
+  if(!draft||draft.id!==id)return;
+  const updated={...draft,...patch};
+  if(id.startsWith('manual-')&&('paid' in patch||'quoted' in patch||'repasseMargin' in patch)){
+   const calc=spreadsheetCalculation(updated);
+   setDraft({...updated,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate});
+  }else setDraft(updated);
  };
- const active=items.find(x=>x.id===selected);
+ const saveDraft=async()=>{
+  if(!draft||quoteStatus!=='ready'||quoteBusy)return;
+  const record=items.find(x=>x.id===draft.id);
+  if(!record){setNotice('A cotação não está mais disponível. Atualize a tela.');return;}
+  setQuoteBusy(true);
+  try{await writeQuotation(company,draft,email,record.revision);
+   setDraft(null);setNotice('Cotação salva e compartilhada com a equipe.');}
+  catch(e){setNotice(e instanceof Error?e.message:'Erro ao salvar a cotação.');}
+  finally{setQuoteBusy(false);}
+ };
+ const createQuote=async()=>{
+  if(quoteStatus!=='ready'||quoteBusy)return;
+  const row=empty();setQuoteBusy(true);
+  try{await writeQuotation(company,row,email);openQuote(row);setNotice('Nova cotação criada no banco compartilhado. Preencha e salve os dados.');}
+  catch(e){setNotice(e instanceof Error?e.message:'Erro ao criar a cotação.');}
+  finally{setQuoteBusy(false);}
+ };
+ const applySheetCalculation=(r:Quotation)=>{
+  const calc=spreadsheetCalculation(r);
+  if(!calc.valid){setNotice('Informe valor pago e valor calçado maiores que zero para calcular.');return;}
+  if(!window.confirm('Aplicar os cálculos no formulário? A Margem Repasse será preservada. Clique em Salvar alterações depois de conferir.'))return;
+  setDraft({...r,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate});
+  setNotice('Cálculos aplicados no formulário. Confirme em Salvar alterações.');
+ };
+ const active=draft&&selected===draft.id?draft:items.find(x=>x.id===selected);
  const buyers=useMemo(()=>[...new Set([...items.map(r=>r.buyer),...directory.map(r=>r.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[items,directory]);
  const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))&&(!attentionOnly||attentionFor(r).length>0)).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
  const attentionRows=items.filter(r=>attentionFor(r).length>0).sort((a,b)=>b.date.localeCompare(a.date));
@@ -210,14 +248,18 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const summary=useMemo(()=>({count:rows.length,invoiced:rows.filter(r=>statusOf(r)==='Faturado').length,pending:rows.filter(r=>statusOf(r)==='Pendente').length,gross:rows.reduce((a,r)=>a+r.gross,0),margin:rows.reduce((a,r)=>a+r.repasseMargin,0)}),[rows]);
  const byBuyer=useMemo(()=>Object.entries(rows.reduce<Record<string,number>>((a,r)=>{if(r.buyer)a[r.buyer]=(a[r.buyer]||0)+1;return a;},{})).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([name,count])=>({name,count})),[rows]);
  const upload=async(file:File|undefined)=>{
-  if(!file)return;
+  if(!file||quoteStatus!=='ready'||quoteBusy)return;
   try{
    if(file.size>10000000)throw Error('O arquivo ultrapassa 10 MB.');
    const parsed=parse(await file.arrayBuffer());
    if(!parsed.length)throw Error('Nenhuma cotação válida encontrada.');
-   if(items.length&&!window.confirm('Substituir o histórico local atual pelas '+parsed.length+' linhas desta planilha? Exporte um backup antes, se necessário.'))return;
-   save(parsed);setSelected('');setNotice(parsed.length+' cotações importadas da aba BD_COTAÇÕES. Confira antes de usar.');
+   if(!window.confirm('Importar '+parsed.length+' linhas para a carteira compartilhada? Registros já existentes serão ignorados e nenhuma cotação será apagada.'))return;
+   setQuoteBusy(true);setProgress('Importando cotações...');
+   const result=await migrateQuotations(company,parsed,items,email,(n,total)=>setProgress(n+' de '+total+' processados'));
+   setSelected('');setDraft(null);
+   setNotice(result.imported+' novas cotações, '+result.skipped+' duplicadas ignoradas, '+result.failed+' falharam. Todos os dados atuais foram preservados.');
   }catch(e){setNotice(e instanceof Error?e.message:'Não foi possível importar.');}
+  finally{setQuoteBusy(false);setProgress('');}
  };
  const csv=()=>{
   const data=[columns, ...rows.map(r=>[r.date,r.plate,r.model,r.year,r.km,r.paid,r.quoted,r.fipe,r.buyer,r.company,r.appraiser,r.days,r.status,r.delivery,r.tax,r.gross,r.repasseMargin,r.rate,r.commission,r.invoicedAt,r.invoiced])];
@@ -230,11 +272,16 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <div><h2 className="text-xl font-black text-slate-950">Controle de cotações e repasses</h2>
     <p className="mt-1 text-xs text-slate-600">Histórico da mesa, lojistas, faturamento e margens importadas.</p></div>
    <div className="flex flex-wrap gap-2">
-    <label className="cursor-pointer rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white">Importar Excel<input type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
+    <label className={'rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white '+(quoteBusy||quoteStatus!=='ready'?'cursor-not-allowed opacity-50':'cursor-pointer')}>Importar Excel<input disabled={quoteBusy||quoteStatus!=='ready'} type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
     <button type="button" className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900" onClick={()=>setDirectoryOpen(v=>!v)} aria-expanded={directoryOpen}>Cadastro de Lojistas ({directory.length})</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={csv}>Exportar CSV</button>
-    <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={()=>{const r=empty();save([r,...items]);setSelected(r.id);}}>Nova cotação</button>
+    <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{void createQuote();}}>Nova cotação</button>
    </div>
+  </div>
+  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs font-semibold text-teal-950">
+   {quoteStatus==='loading'?'Conectando à carteira compartilhada...':quoteStatus==='error'?quoteError:'Carteira compartilhada ativa · '+items.length+' cotações visíveis para a equipe autorizada.'}
+   {quoteStatus==='ready'&&pendingQuotationMigrationCount>0&&<button disabled={quoteBusy} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold text-amber-950 disabled:opacity-50" onClick={()=>{void migrateLegacy();}}>Migrar {pendingQuotationMigrationCount} cotação(ões) deste navegador</button>}
+   {progress&&<span role="status">{progress}</span>}
   </div>
   {notice&&<p role="status" className="rounded-lg bg-cyan-50 p-3 text-sm text-cyan-900">{notice}</p>}
   {directoryOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-200 bg-teal-50/50 p-4" aria-label="Cadastro de lojistas">
@@ -272,9 +319,9 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
       </div>)}
       {!directoryMatches.length&&<p className="rounded-lg border bg-white p-3 text-sm text-slate-600">Nenhum lojista cadastrado neste filtro.</p>}
     </div>
-    <p className="text-xs font-semibold text-amber-900">O cadastro de lojistas é compartilhado pelo Firebase entre usuários autorizados da empresa. Cotações e pendências ainda são locais. O backup anterior do cadastro permanece no navegador até migração confirmada.</p>
+    <p className="text-xs font-semibold text-amber-900">O cadastro de lojistas é compartilhado pelo Firebase entre usuários autorizados da empresa. Cotações e pendências também são compartilhadas. O backup anterior permanece no navegador.</p>
   </section>}
-  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Cotações, cálculos salvos e pendências continuam locais neste navegador. Somente o Cadastro de Lojistas é compartilhado no Firebase. Valores fiscais e margens históricos permanecem preservados.</p>
+  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Cotações, lojistas, prazos e pendências agora são compartilhados no Firebase. Importe ou migre registros antigos sem sobrescrever o histórico. Valores fiscais e margens históricos permanecem preservados.</p>
   <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
    {([['Cotações',int(summary.count)],['Faturados',int(summary.invoiced)],['Pendentes',int(summary.pending)],['Margem bruta registrada',money(summary.gross)],['Margem repasse registrada',money(summary.margin)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] text-slate-600">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div>)}
   </div>
@@ -292,16 +339,16 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     </div>
     {settingsOpen&&<div className="grid gap-3 rounded-lg border bg-white p-3 sm:grid-cols-3">
       {FOLLOWUP_KINDS.map(kind=><label key={kind} className="text-xs font-bold text-slate-700">{FOLLOWUP_LABELS[kind]} · após X dias
-        <input className={control+' mt-1'} min="1" max="365" step="1" type="number" value={periods[kind]} onChange={e=>{const n=Number(e.target.value);if(n>=1&&n<=365)setPeriod(kind,n);}}/>
+        <input className={control+' mt-1'} min="1" max="365" step="1" type="number" value={periods[kind]} disabled={periodStatus!=='ready'} onChange={e=>{const n=Number(e.target.value);if(n>=1&&n<=365)void setPeriod(kind,n);}}/>
       </label>)}
-      <p className="text-xs text-slate-600 sm:col-span-3">Os prazos e as ações concluídas ficam salvos apenas neste navegador e usuário. Não há envio automático de WhatsApp, push ou e-mail. Uma cotação faturada ou marcada como não convertida deixa de gerar avisos.</p>
+      <p className="text-xs text-slate-600 sm:col-span-3">Prazos e conclusões ficam compartilhados no Firebase com a equipe autorizada. Não há envio automático de WhatsApp, push ou e-mail. Uma cotação faturada ou marcada como não convertida deixa de gerar avisos.</p>
     </div>}
     {attentionRows.length>0?<div className="max-h-72 space-y-2 overflow-auto">
       {attentionRows.slice(0,25).map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-3">
         <div className="min-w-0"><p className="text-sm font-bold text-slate-900">{r.plate||'Sem placa'} · {r.model||'Veículo sem modelo'}</p>
           <p className="text-xs text-slate-600">{r.date||'Data não informada'} · {r.buyer||'Lojista não informado'}</p>
           <p className="text-xs font-semibold text-amber-800">{attentionFor(r).map(k=>FOLLOWUP_LABELS[k]).join(' · ')}</p></div>
-        <button type="button" className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-950" onClick={()=>{setSelected(r.id);setAttentionOnly(false);}}>Tratar pendência</button>
+        <button type="button" className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-950" onClick={()=>{openQuote(r);setAttentionOnly(false);}}>Tratar pendência</button>
       </div>)}
       {attentionRows.length>25&&<p className="text-xs text-amber-900">Exibindo 25 de {attentionRows.length} veículos. Use “Filtrar atenção” para ver todos na tabela.</p>}
     </div>:<p className="rounded-lg border border-emerald-200 bg-white p-3 text-sm font-semibold text-emerald-800">Nenhuma pendência vencida entre as cotações com data válida e status pendente.</p>}
@@ -312,8 +359,8 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <select aria-label="Filtrar por situação" className={control} value={stage} onChange={e=>setStage(e.target.value)}><option value="">Todas as situações</option>{['Pendente','Faturado','Não convertido'].map(s=><option key={s}>{s}</option>)}</select>
   </div>
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
-  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>setSelected(r.id)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
-  {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" className="text-xs font-bold underline" onClick={()=>setSelected('')}>Fechar</button></div>
+  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
+  {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" disabled={quoteBusy||quoteStatus!=='ready'} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveDraft();}}>Salvar alterações</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelected('');setDraft(null);}}>Fechar</button></div>
    <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
      <div className="flex flex-wrap items-center justify-between gap-2">
        <div><h4 className="text-sm font-black text-cyan-950">Cálculo automático · matemática da planilha</h4>
@@ -350,7 +397,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
      <p className="mb-3 text-xs text-amber-900">Marque as ações concluídas manualmente. Para registrar novas pendências, desmarque a ação.</p>
      <div className="grid gap-2 sm:grid-cols-3">
        {FOLLOWUP_KINDS.map(kind=><label key={kind} className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-white p-3 text-sm font-semibold">
-         <input type="checkbox" checked={!!checks[active.id]?.[kind]} onChange={e=>setCheck(active.id,kind,e.target.checked)} />
+         <input type="checkbox" checked={!!checks[active.id]?.[kind]} disabled={quoteBusy||quoteStatus!=='ready'} onChange={e=>{void setCheck(active.id,kind,e.target.checked);}} />
          <span>{FOLLOWUP_LABELS[kind]}<small className="block text-xs font-normal text-slate-600">{checks[active.id]?.[kind]?'Concluído em '+checks[active.id][kind]:'Prazo: '+periods[kind]+' dias desde a cotação'}</small></span>
        </label>)}
      </div>
