@@ -30,6 +30,7 @@ import MarketIqFleetClassificationPanel from './MarketIqFleetClassificationPanel
 import {classifyByMileage,resolveFleetPolicy,type FleetClass,type DestinationOverride,type DirectRepasseReason} from '../services/marketIqFleetClassification';
 import {assessMarketIqEvidence} from '../services/marketIqConfidence';
 import MarketIqConsultedRepasse from './MarketIqConsultedRepasse';
+import MarketIqCotacaoControl from './MarketIqCotacaoControl';
 import MarketIqQuickBuyerQuote from './MarketIqQuickBuyerQuote';
 import MarketIqAquaPilotPanel from './MarketIqAquaPilotPanel';
 import MarketIqExpressPrintPanel from './MarketIqExpressPrintPanel';
@@ -1183,10 +1184,13 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   </nav>}
  </div>
  {deskSection==='dashboard'?<MarketIqManagementDashboard user={user} onOpenArchive={()=>switchDeskSection('archive')}/>:
-  deskSection==='consulted'?<MarketIqConsultedRepasse user={user}
-    vehicleFromDesk={{plate,brand,model,year,km,vehicleType,fipe:fipe?.value||0}}
-    incomingVehicle={quoteFromRadar}
-    onOpenApprovals={()=>switchDeskSection('approvals')}/>:
+  deskSection==='consulted'?<div className="space-y-5">
+    <MarketIqCotacaoControl user={user}/>
+    <MarketIqConsultedRepasse user={user}
+      vehicleFromDesk={{plate,brand,model,year,km,vehicleType,fipe:fipe?.value||0}}
+      incomingVehicle={quoteFromRadar}
+      onOpenApprovals={()=>switchDeskSection('approvals')}/>
+  </div>:
   deskSection==='approvals'?<MarketIqApprovalCenter user={user}/>:
   deskSection==='learning'?<MarketIqLearningPanel user={user} history={saved} onRefresh={refreshHistory} onOpenArchive={()=>switchDeskSection('archive')}/>:
   deskSection==='radar'?(radarLoadedScope!==captureScope?
