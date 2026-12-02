@@ -86,7 +86,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    catch{setNotice('Não foi possível salvar a conclusão da ação.');}
  };
  const attentionFor=(r:Quotation):FollowupKind[]=>{
-   if(statusOf(r)!=='Pendente')return [];
+   if(['Faturado','Não convertido'].includes(statusOf(r)))return [];
    const days=daysSince(r.date);
    if(days===null||days<0)return [];
    return FOLLOWUP_KINDS.filter(kind=>days>=periods[kind]&&!checks[r.id]?.[kind]);
