@@ -128,7 +128,7 @@ export default function CaptureManagerModule({user,embedded=false,onExit,backLab
           </div>
           {editingStock?<div className="capture-no-print space-y-3">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {([['evaluated','Avaliados'],['toEnter','Blá Entrar'],['inStock','VBA Estoque']] as const).map(([field,label])=><label key={field} className="text-xs font-bold text-slate-700">{label}
+              {([['evaluated','Avaliados'],['toEnter','BI Entrar'],['inStock','VBA Estoque']] as const).map(([field,label])=><label key={field} className="text-xs font-bold text-slate-700">{label}
                 <input type="number" min="0" step="1" className={input+' mt-1 w-full'} value={draftStock[field]} onChange={e=>setDraftStock(v=>({...v,[field]:Number(e.target.value)}))}/>
               </label>)}
               <div className="rounded-lg bg-emerald-50 p-2"><p className="text-xs font-bold text-slate-600">Captação</p><p className="mt-1 text-xl font-black text-emerald-800">{draftStock.evaluated>0?Math.round((draftStock.toEnter+draftStock.inStock)/draftStock.evaluated*100)+'%':'—'}</p></div>
@@ -136,10 +136,10 @@ export default function CaptureManagerModule({user,embedded=false,onExit,backLab
             <div className="flex gap-2"><button type="button" className={btn+' !bg-emerald-700 !text-white'} onClick={saveRealStock}>Salvar Estoque Real</button><button type="button" className={btn} onClick={()=>setEditingStock(false)}>Cancelar</button></div>
             <p className="text-xs text-amber-800">Os valores iniciais reproduzem a referência enviada (2.256, 124 e 384). Confirme a competência antes de salvar. Armazenamento local, não compartilhado com outros usuários.</p>
           </div>:<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {([['Avaliados',realStock?int(realStock.evaluated):'—'],['Blá Entrar',realStock?int(realStock.toEnter):'—'],['VBA Estoque',realStock?int(realStock.inStock):'—'],['Captação',realStockRate===null?'—':Math.round(realStockRate*100)+'%']] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-emerald-50/30 p-3"><p className="text-xs font-bold text-slate-600">{label}</p><p className="mt-2 text-xl font-black text-slate-950">{value}</p></div>)}
+            {([['Avaliados',realStock?int(realStock.evaluated):'—'],['BI Entrar',realStock?int(realStock.toEnter):'—'],['VBA Estoque',realStock?int(realStock.inStock):'—'],['Captação',realStockRate===null?'—':Math.round(realStockRate*100)+'%']] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-emerald-50/30 p-3"><p className="text-xs font-bold text-slate-600">{label}</p><p className="mt-2 text-xl font-black text-slate-950">{value}</p></div>)}
           </div>}
           {realStockIsReference&&<p className="mt-2 text-xs font-semibold text-amber-800">Referência recebida para conferência. Clique em Confirmar Estoque Real para salvar os valores de novembro de 2026.</p>}
-          <p className="mt-2 text-xs text-slate-500">Captação do Estoque Real = (Blá Entrar + VBA Estoque) ÷ Avaliados. Salvos neste navegador por competência.</p>
+          <p className="mt-2 text-xs text-slate-500">Captação do Estoque Real = (BI Entrar + VBA Estoque) ÷ Avaliados. Salvos neste navegador por competência.</p>
         </section>
         <section className="rounded-2xl border border-teal-100 bg-gradient-to-br from-white to-teal-50 p-6 print:bg-white">
           <div className="flex flex-wrap justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-widest text-teal-700">Mesa de precificação</p><h2 className="mt-1 text-2xl font-black">Realizado x meta</h2><p className="text-sm text-slate-500">Comprados + utilizados · referência consolidada de 20%</p></div><span className="self-start rounded-lg bg-teal-100 px-3 py-2 text-xs font-black text-teal-800">META 20%</span></div>
