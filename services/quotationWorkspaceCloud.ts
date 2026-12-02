@@ -51,12 +51,12 @@ export async function writeQuotation(company:string,raw:SharedQuotation,email:st
 export async function updateQuotationTasks(company:string,r:QuotationRecord,email:string,checks:QuotationTasks){
  return writeQuotation(company,r,email,r.revision,checks);
 }
-export async function migrateQuotations(company:string,rows:SharedQuotation[],existing:QuotationRecord[],email:string,onProgress?:(done:number,total:number)=>void){
+export async function migrateQuotations(company:string,rows:SharedQuotation[],existing:QuotationRecord[],email:string,onProgress?:(done:number,total:number)=>void,localChecks?:Record<string,QuotationTasks>){
  const occupied=new Set(existing.map(r=>r.id));let imported=0,skipped=0,failed=0;
  for(const original of rows){
   const r={...original,id:original.id.startsWith('manual-')?original.id:quoteFingerprint(original)};
   if(occupied.has(r.id)){skipped++;continue;}
-  try{await writeQuotation(company,r,email);occupied.add(r.id);imported++;}
+  try{await writeQuotation(company,r,email,undefined,localChecks?.[original.id]);occupied.add(r.id);imported++;}
   catch(e){if(e instanceof Error&&e.message==='DUPLICATE_QUOTATION'){skipped++;occupied.add(r.id);}else failed++;}
   onProgress?.(imported+skipped+failed,rows.length);
  }
