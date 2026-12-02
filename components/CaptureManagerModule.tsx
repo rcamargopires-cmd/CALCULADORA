@@ -20,7 +20,7 @@ function RecordEditor({record,disabled,change}:{record:CaptureRecord;disabled:bo
 
   </div>;
 }
-export default function CaptureManagerModule({user,embedded=false,onExit}:{user:User;embedded?:boolean;onExit?:()=>void}){
+export default function CaptureManagerModule({user,embedded=false,onExit,backLabel='Voltar à mesa'}:{user:User;embedded?:boolean;onExit?:()=>void;backLabel?:string}){
   const allowed=dmsPermissions(user).captureManage;
   const company=companyIdForUser(user);
   const previewMode=window.location.hostname.startsWith('dealmaster-')&&window.location.hostname.endsWith('-reinaldo-ribas-projects.vercel.app')&&new URLSearchParams(window.location.search).get('capturePreview')==='1';
@@ -101,7 +101,7 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
     <main id="capture-report" className="mx-auto max-w-7xl space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#153d4c] p-5 text-white">
         <div><div className="flex items-center gap-2 text-xs font-bold tracking-widest text-teal-200"><BarChart3 size={18}/> MOTYQ CAPTURE</div><h1 className="mt-2 text-2xl font-bold">Gestão de captação</h1><p className="text-sm text-slate-200">Competência {month.period} · {month.status==='closed'?'Fechada':'Em aberto'}</p></div>
-        <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2">{embedded?<span className="text-sm font-bold">Voltar à mesa</span>:<X size={20}/>}</button>
+        <button type="button" onClick={close} disabled={loading} className="capture-no-print rounded-xl border border-white/30 p-2">{embedded?<span className="text-sm font-bold">{backLabel}</span>:<X size={20}/>}</button>
       </header>
       {previewMode&&<p role="status" className="capture-no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">AMBIENTE DE TESTE · Dados salvos somente nesta sessão do navegador. Nenhuma gravação no Firestore.</p>}
       <div className="capture-no-print flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 shadow-sm">
