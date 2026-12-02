@@ -46,6 +46,11 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
   const sellerNames=[...new Set(sellerRows.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const filteredSellers=sellerRows.filter(p=>!rankingSeller||p.name===rankingSeller);
   const sellerChart=filteredSellers.slice(0,10).map(p=>({name:p.name,loja:p.store,avaliados:p.a,captados:captured(p),taxa:conversion(p)}));
+  const rankingGroups=month.stores.filter(store=>(!rankingStore||store.name===rankingStore))
+    .map(store=>({store,people:store.people.filter(p=>!rankingSeller||p.name===rankingSeller)
+      .sort((a,b)=>captured(b)-captured(a)||conversion(b)-conversion(a)||a.name.localeCompare(b.name,'pt-BR'))}))
+    .filter(group=>group.people.length>0)
+    .sort((a,b)=>captured(b.store)-captured(a.store)||a.store.name.localeCompare(b.store.name,'pt-BR'));
   const changeStores=(stores:CaptureStore[])=>{setMonth(m=>({...m,stores}));setDirty(true);};
   const select=(p:string)=>{if(!validPeriod(p))return;if(dirty&&!window.confirm('Descartar alterações não salvas?'))return;setMonth(months.find(m=>m.period===p)||blank(p));setExpanded(null);setDirty(false);setMessage('');};
   const close=()=>{if(!loading&&(!dirty||window.confirm('Descartar alterações não salvas?'))){setOpen(false);onExit?.();}};
@@ -138,7 +143,23 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
               </ResponsiveContainer>
             </div>
           </div>}
-          <div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr>{['Vendedor','Unidade','Avaliados','Captados','Captação'].map(s=><th key={s} className="p-2 text-xs text-slate-500">{s}</th>)}</tr></thead><tbody>{filteredSellers.map((p,i)=><tr className="border-t" key={p.store+'-'+p.name+'-'+i}><td className="p-2">{p.name}</td><td className="p-2">{p.store}</td><td className="p-2">{int(p.a)}</td><td className="p-2">{int(captured(p))}</td><td className="p-2">{pct(conversion(p))}</td></tr>)}</tbody></table>{!filteredSellers.length&&<p className="p-4 text-sm text-slate-500">Nenhum vendedor encontrado para o filtro selecionado.</p>}</div>
+          <div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm">
+            <thead><tr>{['Loja / Vendedor','Avaliados','Captados','Captação'].map(label=><th key={label} className="p-2 text-xs text-slate-500">{label}</th>)}</tr></thead>
+            <tbody>{rankingGroups.map(({store,people})=><React.Fragment key={store.name}>
+              <tr className="border-t-2 border-slate-300 bg-slate-100">
+                <th scope="rowgroup" className="p-3 text-left text-sm font-black text-[#153f51]">{store.name}</th>
+                <td className="p-3 font-bold">{int(people.reduce((sum,p)=>sum+p.a,0))}</td>
+                <td className="p-3 font-bold">{int(people.reduce((sum,p)=>sum+captured(p),0))}</td>
+                <td className="p-3 font-bold">{pct(people.reduce((sum,p)=>sum+captured(p),0)/Math.max(1,people.reduce((sum,p)=>sum+p.a,0)))}</td>
+              </tr>
+              {people.map((person,index)=><tr className="border-t border-slate-100" key={person.name+'-'+index}>
+                <td className="py-2 pl-6 pr-2 text-sm"><span className="mr-3 inline-block w-6 text-right font-bold text-slate-500">{index+1}º</span>{person.name}</td>
+                <td className="p-2">{int(person.a)}</td>
+                <td className="p-2">{int(captured(person))}</td>
+                <td className="p-2">{pct(conversion(person))}</td>
+              </tr>)}
+            </React.Fragment>)}</tbody>
+          </table>{!rankingGroups.length&&<p className="p-4 text-sm text-slate-500">Nenhum vendedor encontrado para o filtro selecionado.</p>}</div>
         </section>
       </>}
       {tab==='edit'&&<section className="space-y-3"><button className={btn} disabled={locked} onClick={()=>{changeStores([...month.stores,{...newRecord(),people:[]}]);setExpanded(month.stores.length);}}><Plus size={14} className="inline"/> Nova unidade</button>{month.stores.map((s,i)=><div key={i} className="rounded-xl border bg-white p-4"><button className="w-full text-left font-bold" onClick={()=>setExpanded(expanded===i?null:i)}>{s.name||'Nova unidade'} · {int(captured(s))} captados · {s.people.length} vendedores</button>{expanded===i&&<div className="mt-4 space-y-3"><RecordEditor record={s} disabled={locked} change={r=>editStore(i,{...r,people:s.people})}/><button className={btn} disabled={locked} onClick={()=>{if(window.confirm('Remover esta unidade?')){changeStores(month.stores.filter((_,j)=>i!==j));setExpanded(null);}}}>Excluir unidade</button><h3 className="font-bold">Vendedores</h3>{s.people.map((p,j)=><div key={j} className="rounded-lg bg-slate-50 p-2"><RecordEditor record={p} disabled={locked} change={r=>editStore(i,{...s,people:s.people.map((old,k)=>k===j?r:old)})}/><button className={btn+' mt-2'} disabled={locked} onClick={()=>editStore(i,{...s,people:s.people.filter((_,k)=>k!==j)})}>Remover vendedor</button></div>)}<button className={btn} disabled={locked} onClick={()=>editStore(i,{...s,people:[...s.people,newRecord()]})}>Adicionar vendedor</button></div>}</div>)}</section>}
