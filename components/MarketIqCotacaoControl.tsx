@@ -22,6 +22,16 @@ const money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency
 const int=(n:number)=>new Intl.NumberFormat('pt-BR').format(n);
 const control='w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
 const statusOf=(r:Quotation)=>r.invoiced.toUpperCase()==='SIM'?'Faturado':r.invoiced.toUpperCase().includes('NÃO')||r.invoiced.toUpperCase().includes('NAO')?'Não convertido':r.status||'Pendente';
+// Regras reproduzidas de BD_COTAÇÕES: colunas O, P, R e S.
+// Margem Repasse (Q) é entrada manual na planilha, não fórmula calculada.
+const spreadsheetCalculation=(r:Quotation)=>{
+ const valid=r.quoted>0&&r.paid>0&&Number.isFinite(r.quoted)&&Number.isFinite(r.paid);
+ const tax=valid?r.quoted*0.018+(r.quoted-r.paid)*0.0365:0;
+ const gross=valid?r.quoted-r.paid-tax:0;
+ const commission=valid?gross*0.03:0;
+ const rate=r.quoted>0?r.repasseMargin/r.quoted:0;
+ return {valid,tax,gross,commission,rate,days:daysSince(r.date)};
+};
 type FollowupKind='reassess'|'entry'|'contact';
 type FollowupChecks=Partial<Record<FollowupKind,string>>;
 type FollowupPeriods=Record<FollowupKind,number>;
@@ -93,7 +103,24 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  };
   const [query,setQuery]=useState(''),[buyer,setBuyer]=useState(''),[stage,setStage]=useState(''),[selected,setSelected]=useState(''),[notice,setNotice]=useState('');
  const save=(next:Quotation[])=>{setItems(next);try{localStorage.setItem(key,JSON.stringify(next));setNotice('Alterações salvas neste navegador.');}catch{setNotice('Sem espaço local para salvar; exporte uma cópia CSV.');}};
- const change=(id:string,patch:Partial<Quotation>)=>save(items.map(r=>r.id===id?{...r,...patch}:r));
+ const change=(id:string,patch:Partial<Quotation>)=>save(items.map(r=>{
+   if(r.id!==id)return r;
+   const updated={...r,...patch};
+   // Somente novas cotações digitadas aqui recebem cálculo automático.
+   // Linhas importadas nunca são recalculadas implicitamente.
+   if(r.id.startsWith('manual-')&&('paid' in patch||'quoted' in patch||'repasseMargin' in patch)){
+     const calc=spreadsheetCalculation(updated);
+     return {...updated,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate};
+   }
+   return updated;
+ }));
+ const applySheetCalculation=(r:Quotation)=>{
+   const calc=spreadsheetCalculation(r);
+   if(!calc.valid){setNotice('Informe valor pago e valor calçado maiores que zero para calcular.');return;}
+   if(!window.confirm('Aplicar imposto, margem bruta, comissão e percentual usando a matemática da planilha? O valor da Margem Repasse será preservado.'))return;
+   save(items.map(item=>item.id===r.id?{...item,tax:calc.tax,gross:calc.gross,commission:calc.commission,rate:calc.rate}:item));
+   setNotice('Cálculos aplicados segundo BD_COTAÇÕES. Margem Repasse preservada.');
+ };
  const active=items.find(x=>x.id===selected);
  const buyers=useMemo(()=>[...new Set(items.map(r=>r.buyer).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[items]);
  const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))&&(!attentionOnly||attentionFor(r).length>0)).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
@@ -169,6 +196,19 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
   <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>setSelected(r.id)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
   {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" className="text-xs font-bold underline" onClick={()=>setSelected('')}>Fechar</button></div>
+   <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+       <div><h4 className="text-sm font-black text-cyan-950">Cálculo automático · matemática da planilha</h4>
+         <p className="text-xs text-cyan-900">1,8% sobre calçado + 3,65% sobre diferença · comissão 3% da margem bruta</p></div>
+       <button type="button" className="rounded-lg border border-cyan-700 bg-white px-3 py-2 text-xs font-bold text-cyan-900" onClick={()=>applySheetCalculation(active)}>Aplicar cálculos</button>
+     </div>
+     {spreadsheetCalculation(active).valid?<div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+       {([['Imposto estimado',money(spreadsheetCalculation(active).tax)],['Margem bruta estimada',money(spreadsheetCalculation(active).gross)],['Comissão estimada',money(spreadsheetCalculation(active).commission)],['% sobre margem repasse',(spreadsheetCalculation(active).rate*100).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%']] as const).map(([label,value])=><div key={label} className="rounded-lg bg-white p-2"><p className="text-xs text-slate-600">{label}</p><p className="text-base font-black text-slate-900">{value}</p></div>)}
+     </div>:<p className="mt-2 text-xs font-semibold text-amber-900">Informe valor pago e calçado para visualizar os cálculos.</p>}
+     <p className="mt-2 text-xs text-cyan-900">{active.id.startsWith('manual-')?'Para novas cotações, imposto, margem bruta, percentual e comissão são atualizados ao alterar os valores.':'Valores importados não são sobrescritos automaticamente. Clique em Aplicar cálculos somente após conferência.'}</p>
+     <p className="mt-1 text-xs text-slate-600">A Margem Repasse não é calculada automaticamente porque a coluna correspondente na planilha é informada manualmente. O percentual é derivado dela. Imposto aqui é uma reprodução operacional da planilha, não uma validação fiscal.</p>
+     <p className="mt-1 text-xs text-slate-600">Dias desde a cotação: <strong>{spreadsheetCalculation(active).days===null?'Data não reconhecida':spreadsheetCalculation(active).days+' dia(s)'}</strong> · Regra histórica: {spreadsheetCalculation(active).days===null?'Indisponível':spreadsheetCalculation(active).days>=10?'Calçar novamente':'No prazo'} (apenas referência; confira o status de faturamento)</p>
+   </section>
    <div className="mt-3 grid gap-3 sm:grid-cols-3">
     {([['Placa','plate'],['Modelo','model'],['Ano','year'],['Lojista','buyer'],['Empresa','company'],['Avaliador','appraiser'],['Previsão entrega','delivery'],['Data faturado','invoicedAt']] as const).map(([title,key])=><label key={key} className="text-xs font-semibold">{title}<input className={control+' mt-1'} value={active[key]} onChange={e=>change(active.id,{[key]:e.target.value})}/></label>)}
     {([['KM','km'],['Valor pago','paid'],['Valor calçado','quoted'],['FIPE','fipe'],['Imposto (planilha)','tax'],['Margem bruta (planilha)','gross'],['Margem repasse (planilha)','repasseMargin'],['Comissão (planilha)','commission']] as const).map(([title,key])=><label key={key} className="text-xs font-semibold">{title}<input type="number" className={control+' mt-1'} value={active[key]} onChange={e=>change(active.id,{[key]:Number(e.target.value)||0})}/></label>)}
