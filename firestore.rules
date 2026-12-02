@@ -238,6 +238,50 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function validQuotation(companyId, quoteId) {
+      let d=request.resource.data;
+      return d.keys().hasOnly(['id','companyId','date','plate','model','year','km','paid','quoted','fipe','buyer','company','appraiser','days','status','delivery','tax','gross','repasseMargin','rate','commission','invoicedAt','invoiced','checks','revision','updatedBy','updatedAt']) &&
+        d.keys().hasAll(['id','companyId','date','plate','model','year','km','paid','quoted','fipe','buyer','company','appraiser','days','status','delivery','tax','gross','repasseMargin','rate','commission','invoicedAt','invoiced','checks','revision','updatedBy','updatedAt']) &&
+        d.companyId==companyId && d.id==quoteId && d.id is string && d.id.size()<=170 &&
+        d.date is string && d.date.size()>0 && d.date.size()<=300 &&
+        d.plate is string && d.plate.size()<=300 && d.model is string && d.model.size()<=300 &&
+        d.year is string && d.year.size()<=300 && d.buyer is string && d.buyer.size()<=300 &&
+        d.company is string && d.company.size()<=300 && d.appraiser is string && d.appraiser.size()<=300 &&
+        d.days is string && d.days.size()<=300 && d.status is string && d.status.size()<=300 &&
+        d.delivery is string && d.delivery.size()<=300 && d.invoicedAt is string && d.invoicedAt.size()<=300 &&
+        d.invoiced is string && d.invoiced.size()<=300 &&
+        d.km is number && d.paid is number && d.quoted is number && d.fipe is number &&
+        d.tax is number && d.gross is number && d.repasseMargin is number &&
+        d.rate is number && d.commission is number &&
+        d.checks is map && d.checks.keys().hasOnly(['entry','contact','reassess']) &&
+        (!('entry' in d.checks) || (d.checks.entry is string && d.checks.entry.size()<=10)) &&
+        (!('contact' in d.checks) || (d.checks.contact is string && d.checks.contact.size()<=10)) &&
+        (!('reassess' in d.checks) || (d.checks.reassess is string && d.checks.reassess.size()<=10)) &&
+        d.revision is int && d.revision>0 && d.updatedBy==request.auth.token.email && d.updatedAt==request.time;
+    }
+    match /capture_companies/{companyId}/quotations/{quoteId} {
+      allow read: if canCapture(companyId);
+      allow create: if canCapture(companyId) && validQuotation(companyId,quoteId) && request.resource.data.revision==1;
+      allow update: if canCapture(companyId) && validQuotation(companyId,quoteId) &&
+        resource.data.companyId==companyId && resource.data.id==quoteId &&
+        request.resource.data.revision==resource.data.revision+1;
+      allow delete: if false;
+    }
+    match /capture_companies/{companyId}/quotation_settings/{settingId} {
+      allow read: if canCapture(companyId) && settingId=='followups';
+      allow create, update: if canCapture(companyId) && settingId=='followups' &&
+        request.resource.data.keys().hasOnly(['companyId','entry','contact','reassess','revision','updatedBy','updatedAt']) &&
+        request.resource.data.keys().hasAll(['companyId','entry','contact','reassess','revision','updatedBy','updatedAt']) &&
+        request.resource.data.companyId==companyId &&
+        request.resource.data.entry is int && request.resource.data.entry>=1 && request.resource.data.entry<=365 &&
+        request.resource.data.contact is int && request.resource.data.contact>=1 && request.resource.data.contact<=365 &&
+        request.resource.data.reassess is int && request.resource.data.reassess>=1 && request.resource.data.reassess<=365 &&
+        request.resource.data.revision is int && request.resource.data.revision==
+         (resource==null?1:resource.data.revision+1) &&
+        request.resource.data.updatedBy==request.auth.token.email && request.resource.data.updatedAt==request.time;
+      allow delete: if false;
+    }
+
     match /capture_companies/{companyId}/months/{period} {
       allow read: if canCapture(companyId);
       allow create: if canCapture(companyId) && validCaptureMonth(companyId, period) && request.resource.data.revision == 1;
