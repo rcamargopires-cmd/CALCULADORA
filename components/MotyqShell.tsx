@@ -7,6 +7,7 @@ import {
 import type { User } from '../types';
 import { companyScopeService } from '../services/companyScopeService';
 import { companyIdForUser } from '../services/companyService';
+import { dmsPermissions } from '../services/dmsPermissions';
 
 type View='dashboard'|'calculator';
 type Props={
@@ -65,6 +66,11 @@ const MotyqShell:React.FC<Props>=({
     (manager||role==='pricing'||Boolean(user.pricingDeskOnly)||
       String(user.email||'').toLowerCase()==='reinaldo.ribas@abraoreze.com.br');
   const openIq=()=>window.location.assign(window.location.pathname+'?iq=1');
+  const captureAvailable=dmsPermissions(user).captureManage&&companyIdForUser(user)==='abrao-reze'&&
+    (role==='admin'||role==='manager'||role==='pricing'||
+      (seller&&user.pricingDeskAccess===true));
+  const openCapture=()=>window.location.assign(window.location.pathname+'?capture=1');
+
   const crm=()=>window.dispatchEvent(new CustomEvent('motyq:open-crm',{detail:{}}));
 
   useEffect(()=>{
@@ -95,6 +101,7 @@ const MotyqShell:React.FC<Props>=({
           <LayoutDashboard size={18}/><span>{seller?'Meu dia':'Visão geral'}</span>
         </button>
         {seller&&<button className="mq-nav-item" onClick={crm}><MessageSquareText size={18}/><span>CRM</span></button>}
+        {captureAvailable&&<button className="mq-nav-item" onClick={openCapture} title="Abrir MOTYQ CAPTURE"><ClipboardCheck size={18}/><span>CAPTURE · Captação</span></button>}
         {iqAvailable&&<button className="mq-nav-item" onClick={openIq} title="Abrir Motyq IQ · Inteligência de Seminovos">
           <Gauge size={18}/><span>Motyq IQ</span>
         </button>}
@@ -155,6 +162,7 @@ const MotyqShell:React.FC<Props>=({
       <button className={activeView==='dashboard'?'is-active':''} onClick={onDashboard}><LayoutDashboard size={19}/><span>Hoje</span></button>
       {seller&&<button onClick={crm}><MessageSquareText size={19}/><span>CRM</span></button>}
       <button className={activeView==='calculator'?'is-active':''} onClick={onCalculator}><Calculator size={19}/><span>Negócio</span></button>
+      {captureAvailable&&<button onClick={openCapture} title="Abrir MOTYQ CAPTURE"><ClipboardCheck size={19}/><span>CAPTURE</span></button>}
       {iqAvailable&&<button onClick={openIq}><Gauge size={19}/><span>Motyq IQ</span></button>}
       {role==='admin'
         ? <button onClick={()=>companyScopeService.enterAdminHome()}><Building2 size={19}/><span>Master</span></button>

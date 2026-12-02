@@ -329,6 +329,17 @@ const App: React.FC<{resolvedUser?:User|null}> = ({resolvedUser}) => {
   const iqAllowed=companyIdForUser(user)==='abrao-reze' &&
     (['pricing','manager','admin'].includes(user.role)||Boolean(user.pricingDeskOnly)||
      Boolean(user.pricingDeskAccess)||iqEmail==='reinaldo.ribas@abraoreze.com.br');
+  // Capture is independently accessible to explicitly authorized users on mobile.
+  // Keep the actual Firestore authorization in force; this controls navigation only.
+  const captureAllowed=dmsPermissions(user).captureManage&&companyIdForUser(user)==='abrao-reze'&&
+    (user.role==='admin'||user.role==='manager'||user.role==='pricing'||
+      ((user.role==='seller'||user.role==='user')&&user.pricingDeskAccess===true));
+  const captureSelected=new URLSearchParams(window.location.search).get('capture')==='1';
+  if(captureSelected&&captureAllowed)return <div className="motyq-capture-workspace min-h-screen bg-[#f4f7fb] text-slate-900">
+    <ModuleErrorBoundary name="CAPTURE Mobile">
+      <CaptureManagerModule user={user} embedded backLabel="Voltar ao MOTYQ" onExit={()=>window.location.assign(window.location.pathname)}/>
+    </ModuleErrorBoundary>
+  </div>;
   const iqSelected=new URLSearchParams(window.location.search).get('iq')==='1';
   const goSelected=new URLSearchParams(window.location.search).get('go')==='1';
   if(iqAllowed&&(iqSelected||user.role==='pricing'||user.pricingDeskOnly||(iqEmail==='reinaldo.ribas@abraoreze.com.br'&&!goSelected)))return (
