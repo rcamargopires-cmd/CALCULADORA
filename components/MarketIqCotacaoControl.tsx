@@ -188,11 +188,11 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   catch(e){setNotice(e instanceof Error?e.message:'Não foi possível atualizar a pendência.');}
   finally{setQuoteBusy(false);}
  };
- const legacyPendingCount=localBackup.filter(r=>!items.some(x=>x.id===(r.id.startsWith('manual-')?r.id:quoteFingerprint(r)))).length;
+ const pendingQuotationMigrationCount=localBackup.filter(r=>!items.some(x=>x.id===(r.id.startsWith('manual-')?r.id:quoteFingerprint(r)))).length;
  const migrateLegacy=async()=>{
   if(quoteStatus!=='ready'||quoteBusy)return;
-  if(!legacyPendingCount){setNotice('Todos os registros deste navegador já estão compartilhados.');return;}
-  if(!window.confirm('Enviar '+legacyPendingCount+' cotação(ões) do histórico deste navegador para a carteira compartilhada? Nenhum registro existente será substituído. Backup local preservado.'))return;
+  if(!pendingQuotationMigrationCount){setNotice('Todos os registros deste navegador já estão compartilhados.');return;}
+  if(!window.confirm('Enviar '+pendingQuotationMigrationCount+' cotação(ões) do histórico deste navegador para a carteira compartilhada? Nenhum registro existente será substituído. Backup local preservado.'))return;
   setQuoteBusy(true);setProgress('Migrando registros...');
   try{const result=await migrateQuotations(company,localBackup,items,email,(n,total)=>setProgress(n+' de '+total+' processados'),localChecks);
    setNotice(result.imported+' cotações migradas, '+result.skipped+' já existentes, '+result.failed+' falharam. Backup preservado.');}
@@ -280,7 +280,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   </div>
   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs font-semibold text-teal-950">
    {quoteStatus==='loading'?'Conectando à carteira compartilhada...':quoteStatus==='error'?quoteError:'Carteira compartilhada ativa · '+items.length+' cotações visíveis para a equipe autorizada.'}
-   {quoteStatus==='ready'&&legacyPendingCount>0&&<button disabled={quoteBusy} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold text-amber-950 disabled:opacity-50" onClick={()=>{void migrateLegacy();}}>Migrar {legacyPendingCount} cotação(ões) deste navegador</button>}
+   {quoteStatus==='ready'&&pendingQuotationMigrationCount>0&&<button disabled={quoteBusy} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold text-amber-950 disabled:opacity-50" onClick={()=>{void migrateLegacy();}}>Migrar {legacyPendingCount} cotação(ões) deste navegador</button>}
    {progress&&<span role="status">{progress}</span>}
   </div>
   {notice&&<p role="status" className="rounded-lg bg-cyan-50 p-3 text-sm text-cyan-900">{notice}</p>}
