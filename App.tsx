@@ -335,7 +335,7 @@ const App: React.FC<{resolvedUser?:User|null}> = ({resolvedUser}) => {
     (user.role==='admin'||user.role==='manager'||user.role==='pricing'||
       ((user.role==='seller'||user.role==='user')&&user.pricingDeskAccess===true));
   const captureSelected=new URLSearchParams(window.location.search).get('capture')==='1';
-  if(captureSelected&&captureAllowed)return <div className="motyq-iq-workspace min-h-screen bg-[#f4f7fb] text-slate-900">
+  if(captureSelected&&captureAllowed)return <div className="motyq-capture-workspace min-h-screen bg-[#f4f7fb] text-slate-900">
     <ModuleErrorBoundary name="CAPTURE Mobile">
       <CaptureManagerModule user={user} embedded backLabel="Voltar ao MOTYQ" onExit={()=>window.location.assign(window.location.pathname)}/>
     </ModuleErrorBoundary>
