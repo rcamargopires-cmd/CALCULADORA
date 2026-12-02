@@ -280,7 +280,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   </div>
   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs font-semibold text-teal-950">
    {quoteStatus==='loading'?'Conectando à carteira compartilhada...':quoteStatus==='error'?quoteError:'Carteira compartilhada ativa · '+items.length+' cotações visíveis para a equipe autorizada.'}
-   {quoteStatus==='ready'&&pendingQuotationMigrationCount>0&&<button disabled={quoteBusy} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold text-amber-950 disabled:opacity-50" onClick={()=>{void migrateLegacy();}}>Migrar {legacyPendingCount} cotação(ões) deste navegador</button>}
+   {quoteStatus==='ready'&&pendingQuotationMigrationCount>0&&<button disabled={quoteBusy} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold text-amber-950 disabled:opacity-50" onClick={()=>{void migrateLegacy();}}>Migrar {pendingQuotationMigrationCount} cotação(ões) deste navegador</button>}
    {progress&&<span role="status">{progress}</span>}
   </div>
   {notice&&<p role="status" className="rounded-lg bg-cyan-50 p-3 text-sm text-cyan-900">{notice}</p>}
