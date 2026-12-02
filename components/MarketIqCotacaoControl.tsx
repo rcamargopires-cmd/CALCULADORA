@@ -48,7 +48,7 @@ const FOLLOWUP_DEFAULTS:FollowupPeriods={reassess:7,entry:2,contact:3};
 const FOLLOWUP_KINDS:FollowupKind[]=['entry','contact','reassess'];
 const todayLocal=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const daysSince=(start:string)=>{
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start))return null;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start))return null;
  const [y,m,d]=start.split('-').map(Number);
  const startTime=Date.UTC(y,m-1,d),test=new Date(startTime);
  if(test.getUTCFullYear()!==y||test.getUTCMonth()!==m-1||test.getUTCDate()!==d)return null;
