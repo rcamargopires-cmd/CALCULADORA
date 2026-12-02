@@ -42,12 +42,12 @@ export default function CaptureManagerModule({user,embedded=false,onExit}:{user:
   const mismatches=month.stores.filter(hasMismatch).length;
   const prior=months.find(m=>m.period<month.period);
   const rankingStores=month.stores.map(s=>s.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  const sellerRows=month.stores.filter(s=>!rankingStore||s.name===rankingStore).flatMap(s=>s.people.map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a));
+  const sellerRows=month.stores.filter(s=>!rankingStore||s.name===rankingStore).flatMap(s=>s.people.filter(p=>p.a!==0||captured(p)!==0).map(p=>({...p,store:s.name}))).sort((a,b)=>captured(b)-captured(a));
   const sellerNames=[...new Set(sellerRows.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const filteredSellers=sellerRows.filter(p=>!rankingSeller||p.name===rankingSeller);
   const sellerChart=filteredSellers.slice(0,10).map(p=>({name:p.name,loja:p.store,avaliados:p.a,captados:captured(p),taxa:conversion(p)}));
   const rankingGroups=month.stores.filter(store=>(!rankingStore||store.name===rankingStore))
-    .map(store=>({store,people:store.people.filter(p=>!rankingSeller||p.name===rankingSeller)
+    .map(store=>({store,people:store.people.filter(p=>(p.a!==0||captured(p)!==0)&&(!rankingSeller||p.name===rankingSeller))
       .sort((a,b)=>captured(b)-captured(a)||conversion(b)-conversion(a)||a.name.localeCompare(b.name,'pt-BR'))}))
     .filter(group=>group.people.length>0)
     .sort((a,b)=>captured(b.store)-captured(a.store)||a.store.name.localeCompare(b.store.name,'pt-BR'));
