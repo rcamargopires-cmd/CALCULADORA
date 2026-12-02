@@ -76,7 +76,7 @@ export async function setQuotationPeriod(company:string,email:string,kind:keyof 
  const ref=settingsFor(company);
  await runTransaction(db,async tx=>{
   const current=await tx.get(ref);
-  const prior=current.exists()?current.data():INITIAL_PERIODS;
+  const prior:QuotationPeriods&{revision?:number}=current.exists()?(current.data() as QuotationPeriods&{revision?:number}):INITIAL_PERIODS;
   tx.set(ref,{companyId:company,entry:Number(prior.entry),contact:Number(prior.contact),reassess:Number(prior.reassess),
     [kind]:value,revision:(Number(prior.revision)||0)+1,updatedBy:email,updatedAt:serverTimestamp()});
  });
