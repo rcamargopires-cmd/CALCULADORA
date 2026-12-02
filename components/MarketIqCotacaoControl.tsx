@@ -1,10 +1,12 @@
-import React,{useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import * as XLSX from 'xlsx';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import type {User} from '../types';
 import {companyIdForUser} from '../services/companyService';
+import {buyerNameKey,importQuotationBuyers,saveQuotationBuyer,watchQuotationBuyers} from '../services/quotationBuyerCloud';
+import type {QuotationBuyer} from '../services/quotationBuyerCloud';
 
-type BuyerRecord={id:string;name:string;store:string;phone:string;city:string;interests:string;notes:string;active:boolean};
+type BuyerRecord=QuotationBuyer;
 const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
 const normalizeBuyer=(name:string)=>name.trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
 const whatsappHref=(phone:string)=>{
@@ -81,35 +83,75 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [items,setItems]=useState<Quotation[]>(()=>{
   try{return JSON.parse(localStorage.getItem(key)||'[]') as Quotation[];}catch{return [];}
  });
+ const company=companyIdForUser(user);
+ const email=String(user.email||'').toLowerCase();
  const buyerKey=key+':buyers';
- const [directory,setDirectory]=useState<BuyerRecord[]>(()=>{
+ // Snapshot local remains untouched until the operator explicitly migrates it.
+ const [legacyBuyers]=useState<BuyerRecord[]>(()=>{
    try{const data=JSON.parse(localStorage.getItem(buyerKey)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
  });
+ const [directory,setDirectory]=useState<BuyerRecord[]>([]);
+ const [cloudStatus,setCloudStatus]=useState<'loading'|'ready'|'error'>('loading');
+ const [cloudError,setCloudError]=useState('');
+ const [buyerBusy,setBuyerBusy]=useState(false);
  const [directoryOpen,setDirectoryOpen]=useState(false);
  const [buyerSearch,setBuyerSearch]=useState('');
  const [buyerForm,setBuyerForm]=useState<BuyerRecord>(freshBuyer);
  const [editingBuyer,setEditingBuyer]=useState('');
- const storeDirectory=(records:BuyerRecord[],note:string)=>{
-   try{localStorage.setItem(buyerKey,JSON.stringify(records));setDirectory(records);setNotice(note);}
-   catch{setNotice('Não foi possível salvar o cadastro de lojistas neste navegador.');}
- };
- const saveBuyerRecord=()=>{
+ useEffect(()=>{
+   setCloudStatus('loading');setCloudError('');
+   return watchQuotationBuyers(company,records=>{setDirectory(records);setCloudStatus('ready');setCloudError('');},
+     err=>{setCloudStatus('error');setCloudError(err.code==='permission-denied'?'Acesso ao cadastro compartilhado negado. Verifique a permissão CAPTURE e as regras do Firebase.':'Falha na sincronização do cadastro compartilhado.');});
+ },[company,email]);
+ const saveBuyerRecord=async()=>{
+   if(cloudStatus!=='ready'||buyerBusy)return;
    const cleaned={...buyerForm,name:buyerForm.name.trim().replace(/\s+/g,' '),store:buyerForm.store.trim(),phone:buyerForm.phone.trim(),city:buyerForm.city.trim(),interests:buyerForm.interests.trim(),notes:buyerForm.notes.trim()};
    if(!cleaned.name){setNotice('Informe o nome do lojista.');return;}
-   if(directory.some(r=>r.id!==cleaned.id&&normalizeBuyer(r.name)===normalizeBuyer(cleaned.name))){
+   if(directory.some(r=>r.id!==cleaned.id&&buyerNameKey(r.name)===buyerNameKey(cleaned.name))){
      setNotice('Já existe um lojista com esse nome. Edite o cadastro existente para evitar duplicidade.');return;
    }
-   storeDirectory(editingBuyer?directory.map(r=>r.id===cleaned.id?cleaned:r):[...directory,cleaned],editingBuyer?'Cadastro atualizado.':'Lojista cadastrado.');
-   setBuyerForm(freshBuyer());setEditingBuyer('');
+   setBuyerBusy(true);
+   try{
+     const existing=editingBuyer?directory.find(r=>r.id===editingBuyer):undefined;
+     await saveQuotationBuyer(company,cleaned,email,existing?.revision);
+     setBuyerForm(freshBuyer());setEditingBuyer('');
+     setNotice(existing?'Lojista atualizado para toda a equipe.':'Lojista cadastrado para toda a equipe.');
+   }catch(e){setNotice(e instanceof Error?e.message:'Não foi possível salvar no banco compartilhado.');}
+   finally{setBuyerBusy(false);}
  };
- const importBuyersFromQuotes=()=>{
+ const toggleBuyer=async(r:BuyerRecord)=>{
+   if(cloudStatus!=='ready'||buyerBusy)return;
+   setBuyerBusy(true);
+   try{await saveQuotationBuyer(company,{...r,active:!r.active},email,r.revision);
+     setNotice(r.active?'Lojista desativado. Histórico preservado.':'Lojista reativado.');}
+   catch(e){setNotice(e instanceof Error?e.message:'Não foi possível alterar o lojista.');}
+   finally{setBuyerBusy(false);}
+ };
+ const migrateLocalBuyers=async()=>{
+   if(cloudStatus!=='ready'||buyerBusy)return;
+   const pending=legacyBuyers.filter(r=>r.name.trim()&&!directory.some(x=>buyerNameKey(x.name)===buyerNameKey(r.name)));
+   if(!pending.length){setNotice('Os lojistas deste navegador já estão no cadastro compartilhado.');return;}
+   if(!window.confirm('Migrar '+pending.length+' lojistas deste navegador para o banco compartilhado? Cadastros existentes não serão sobrescritos.'))return;
+   setBuyerBusy(true);
+   try{const result=await importQuotationBuyers(company,pending,directory,email);
+    setNotice(result.imported+' lojistas migrados, '+result.skipped+' já cadastrados, '+result.failed+' com erro. Backup local preservado.');}
+   catch(e){setNotice(e instanceof Error?e.message:'Falha na migração. Os dados locais foram preservados.');}
+   finally{setBuyerBusy(false);}
+ };
+ const importBuyersFromQuotes=async()=>{
+   if(cloudStatus!=='ready'||buyerBusy)return;
    const names=[...new Set(items.map(r=>r.buyer.trim()).filter(Boolean))];
-   const extra=names.filter(name=>!directory.some(r=>normalizeBuyer(r.name)===normalizeBuyer(name)));
+   const extra=names.filter(name=>!directory.some(r=>buyerNameKey(r.name)===buyerNameKey(name)));
    if(!extra.length){setNotice('Todos os lojistas presentes nas cotações já estão cadastrados.');return;}
    if(!window.confirm('Cadastrar '+extra.length+' lojistas a partir dos nomes do histórico? Telefones e outros dados permanecerão em branco.'))return;
-   storeDirectory([...directory,...extra.map(name=>({...freshBuyer(),name}))],extra.length+' lojistas adicionados ao cadastro.');
+   setBuyerBusy(true);
+   try{const result=await importQuotationBuyers(company,extra.map(name=>({...freshBuyer(),name})),directory,email);
+     setNotice(result.imported+' lojistas cadastrados, '+result.skipped+' já existentes, '+result.failed+' com erro.');}
+   catch(e){setNotice(e instanceof Error?e.message:'Falha na importação dos nomes.');}
+   finally{setBuyerBusy(false);}
  };
  const directoryMatches=directory.filter(r=>[r.name,r.store,r.city,r.phone,r.interests].join(' ').toLocaleLowerCase('pt-BR').includes(buyerSearch.toLocaleLowerCase('pt-BR'))).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+ const legacyPendingCount=legacyBuyers.filter(r=>r.name.trim()&&!directory.some(x=>buyerNameKey(x.name)===buyerNameKey(r.name))).length;
  const followupKey=key+':followups';
  const settingsKey=key+':followup-settings';
  const [periods,setPeriods]=useState<FollowupPeriods>(()=>{
@@ -198,7 +240,11 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   {directoryOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-200 bg-teal-50/50 p-4" aria-label="Cadastro de lojistas">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h3 className="text-lg font-black text-teal-950">Cadastro de Lojistas</h3><p className="text-xs text-slate-600">Dados de contato, interesse de compra e seleção direta nas cotações.</p></div>
-      <button type="button" className="rounded-lg border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-teal-900" onClick={importBuyersFromQuotes}>Cadastrar nomes do histórico</button>
+      <button type="button" disabled={cloudStatus!=='ready'||buyerBusy} className="rounded-lg border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-teal-900 disabled:opacity-50" onClick={()=>{void importBuyersFromQuotes();}}>Cadastrar nomes do histórico</button>
+    </div>
+    <div className="rounded-lg border border-teal-200 bg-white p-3 text-xs font-semibold">
+      {cloudStatus==='loading'?'Conectando ao cadastro compartilhado...':cloudStatus==='error'?cloudError:'Cadastro compartilhado ativo · '+directory.length+' lojista(s) visíveis para a equipe autorizada.'}
+      {legacyPendingCount>0&&cloudStatus==='ready'&&<button type="button" disabled={buyerBusy} onClick={()=>{void migrateLocalBuyers();}} className="ml-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-bold text-amber-900 disabled:opacity-50">Migrar {legacyPendingCount} cadastro(s) deste navegador</button>}
     </div>
     <div className="grid gap-3 rounded-xl border bg-white p-3 sm:grid-cols-2 lg:grid-cols-3">
       {([['name','Nome do lojista *'],['store','Loja / empresa'],['phone','WhatsApp / telefone'],['city','Cidade'],['interests','Modelos / veículos de interesse'],['notes','Observações']] as const).map(([field,label])=><label key={field} className="text-xs font-bold text-slate-700">{label}
@@ -206,7 +252,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
       </label>)}
       <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={buyerForm.active} onChange={e=>setBuyerForm(b=>({...b,active:e.target.checked}))}/> Lojista ativo</label>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3">
-        <button type="button" className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white" onClick={saveBuyerRecord}>{editingBuyer?'Salvar alterações':'Cadastrar lojista'}</button>
+        <button type="button" disabled={cloudStatus!=='ready'||buyerBusy} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveBuyerRecord();}}>{editingBuyer?'Salvar alterações':'Cadastrar lojista'}</button>
         {editingBuyer&&<button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>{setBuyerForm(freshBuyer());setEditingBuyer('');}}>Cancelar edição</button>}
       </div>
     </div>
@@ -221,14 +267,14 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
         <div className="flex flex-wrap gap-2">
           {whatsappHref(r.phone)&&<a href={whatsappHref(r.phone)} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-300 px-3 py-2 text-xs font-bold text-emerald-800">WhatsApp</a>}
           <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>{setEditingBuyer(r.id);setBuyerForm({...r});}}>Editar</button>
-          <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>storeDirectory(directory.map(b=>b.id===r.id?{...b,active:!b.active}:b),r.active?'Lojista desativado, histórico preservado.':'Lojista reativado.')}>{r.active?'Desativar':'Reativar'}</button>
+          <button type="button" disabled={cloudStatus!=='ready'||buyerBusy} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50" onClick={()=>{void toggleBuyer(r);}}>{r.active?'Desativar':'Reativar'}</button>
         </div>
       </div>)}
       {!directoryMatches.length&&<p className="rounded-lg border bg-white p-3 text-sm text-slate-600">Nenhum lojista cadastrado neste filtro.</p>}
     </div>
-    <p className="text-xs font-semibold text-amber-900">Cadastro piloto: armazenamento local neste navegador/usuário. Não é compartilhado automaticamente com a equipe da mesa. Os registros existentes não são apagados ao desativar um lojista.</p>
+    <p className="text-xs font-semibold text-amber-900">O cadastro de lojistas é compartilhado pelo Firebase entre usuários autorizados da empresa. Cotações e pendências ainda são locais. O backup anterior do cadastro permanece no navegador até migração confirmada.</p>
   </section>}
-  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Versão piloto: dados salvos somente neste navegador e usuário. Ainda não são compartilhados automaticamente entre funcionários. Os valores fiscais e margens históricos são preservados conforme a planilha, sem recálculo automático.</p>
+  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Cotações, cálculos salvos e pendências continuam locais neste navegador. Somente o Cadastro de Lojistas é compartilhado no Firebase. Valores fiscais e margens históricos permanecem preservados.</p>
   <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
    {([['Cotações',int(summary.count)],['Faturados',int(summary.invoiced)],['Pendentes',int(summary.pending)],['Margem bruta registrada',money(summary.gross)],['Margem repasse registrada',money(summary.margin)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] text-slate-600">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div>)}
   </div>
