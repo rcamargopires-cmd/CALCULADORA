@@ -101,7 +101,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  useEffect(()=>{
    setCloudStatus('loading');setCloudError('');
    return watchQuotationBuyers(company,records=>{setDirectory(records);setCloudStatus('ready');setCloudError('');},
-     err=>{setCloudStatus('error');setCloudError(err.code==='permission-denied'?'Acesso ao cadastro compartilhado negado. Verifique a permissão CAPTURE e as regras do Firebase.':'Falha na sincronização do cadastro compartilhado.');});
+     err=>{setCloudStatus('error');setCloudError((err as Error & {code?:string}).code==='permission-denied'?'Acesso ao cadastro compartilhado negado. Verifique a permissão CAPTURE e as regras do Firebase.':'Falha na sincronização do cadastro compartilhado.');});
  },[company,email]);
  const saveBuyerRecord=async()=>{
    if(cloudStatus!=='ready'||buyerBusy)return;
