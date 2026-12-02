@@ -152,17 +152,22 @@ const RoleAwareRoot: React.FC = () => {
         setLoading(false);
         return;
       }
-      // Reloading the page does not bypass the cooldown and hammer Firestore.
-      try{
-        const until=Number(sessionStorage.getItem(quotaKey(firebaseUser.uid))||0);
-        if(Number.isFinite(until)&&until>Date.now()){
-          setProfile(null);setProfileError('quota');
-          setRetryAfter(until);setLoading(false);return;
-        }
-      }catch{ /* Private mode may restrict sessionStorage. */ }
+      const normalizedEmail=String(firebaseUser.email||'').trim().toLowerCase();
+      const isVerifiedMasterAccount=normalizedEmail==='r.camargo.pires@gmail.com';
+      // The master recovery account is authenticated by Firebase Auth and does not
+      // require a Firestore profile lookup. Do not block it behind Firestore quota
+      // cooldown, which is intended only for accounts needing a Firestore profile.
+      if(!isVerifiedMasterAccount){
+        try{
+          const until=Number(sessionStorage.getItem(quotaKey(firebaseUser.uid))||0);
+          if(Number.isFinite(until)&&until>Date.now()){
+            setProfile(null);setProfileError('quota');
+            setRetryAfter(until);setLoading(false);return;
+          }
+        }catch{ /* Private mode may restrict sessionStorage. */ }
+      }
       try {
-        const normalizedEmail=String(firebaseUser.email||'').trim().toLowerCase();
-        if(normalizedEmail==='r.camargo.pires@gmail.com'){
+        if(isVerifiedMasterAccount){
           const active:User={
             id:normalizedEmail,
             email:normalizedEmail,
