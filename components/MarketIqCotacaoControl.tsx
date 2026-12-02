@@ -4,6 +4,15 @@ import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from
 import type {User} from '../types';
 import {companyIdForUser} from '../services/companyService';
 
+type BuyerRecord={id:string;name:string;store:string;phone:string;city:string;interests:string;notes:string;active:boolean};
+const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
+const normalizeBuyer=(name:string)=>name.trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
+const whatsappHref=(phone:string)=>{
+ const digits=phone.replace(/\D/g,'');
+ if(digits.length===10||digits.length===11)return 'https://wa.me/55'+digits;
+ if((digits.length===12||digits.length===13)&&digits.startsWith('55'))return 'https://wa.me/'+digits;
+ return '';
+};
 type Quotation = {
  id:string; date:string; plate:string; model:string; year:string; km:number;
  paid:number; quoted:number; fipe:number; buyer:string; company:string; appraiser:string;
@@ -72,6 +81,35 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [items,setItems]=useState<Quotation[]>(()=>{
   try{return JSON.parse(localStorage.getItem(key)||'[]') as Quotation[];}catch{return [];}
  });
+ const buyerKey=key+':buyers';
+ const [directory,setDirectory]=useState<BuyerRecord[]>(()=>{
+   try{const data=JSON.parse(localStorage.getItem(buyerKey)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
+ });
+ const [directoryOpen,setDirectoryOpen]=useState(false);
+ const [buyerSearch,setBuyerSearch]=useState('');
+ const [buyerForm,setBuyerForm]=useState<BuyerRecord>(freshBuyer);
+ const [editingBuyer,setEditingBuyer]=useState('');
+ const storeDirectory=(records:BuyerRecord[],note:string)=>{
+   try{localStorage.setItem(buyerKey,JSON.stringify(records));setDirectory(records);setNotice(note);}
+   catch{setNotice('Não foi possível salvar o cadastro de lojistas neste navegador.');}
+ };
+ const saveBuyerRecord=()=>{
+   const cleaned={...buyerForm,name:buyerForm.name.trim().replace(/\\s+/g,' '),store:buyerForm.store.trim(),phone:buyerForm.phone.trim(),city:buyerForm.city.trim(),interests:buyerForm.interests.trim(),notes:buyerForm.notes.trim()};
+   if(!cleaned.name){setNotice('Informe o nome do lojista.');return;}
+   if(directory.some(r=>r.id!==cleaned.id&&normalizeBuyer(r.name)===normalizeBuyer(cleaned.name))){
+     setNotice('Já existe um lojista com esse nome. Edite o cadastro existente para evitar duplicidade.');return;
+   }
+   storeDirectory(editingBuyer?directory.map(r=>r.id===cleaned.id?cleaned:r):[...directory,cleaned],editingBuyer?'Cadastro atualizado.':'Lojista cadastrado.');
+   setBuyerForm(freshBuyer());setEditingBuyer('');
+ };
+ const importBuyersFromQuotes=()=>{
+   const names=[...new Set(items.map(r=>r.buyer.trim()).filter(Boolean))];
+   const extra=names.filter(name=>!directory.some(r=>normalizeBuyer(r.name)===normalizeBuyer(name)));
+   if(!extra.length){setNotice('Todos os lojistas presentes nas cotações já estão cadastrados.');return;}
+   if(!window.confirm('Cadastrar '+extra.length+' lojistas a partir dos nomes do histórico? Telefones e outros dados permanecerão em branco.'))return;
+   storeDirectory([...directory,...extra.map(name=>({...freshBuyer(),name}))],extra.length+' lojistas adicionados ao cadastro.');
+ };
+ const directoryMatches=directory.filter(r=>[r.name,r.store,r.city,r.phone,r.interests].join(' ').toLocaleLowerCase('pt-BR').includes(buyerSearch.toLocaleLowerCase('pt-BR'))).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
  const followupKey=key+':followups';
  const settingsKey=key+':followup-settings';
  const [periods,setPeriods]=useState<FollowupPeriods>(()=>{
@@ -122,7 +160,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    setNotice('Cálculos aplicados segundo BD_COTAÇÕES. Margem Repasse preservada.');
  };
  const active=items.find(x=>x.id===selected);
- const buyers=useMemo(()=>[...new Set(items.map(r=>r.buyer).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[items]);
+ const buyers=useMemo(()=>[...new Set([...items.map(r=>r.buyer),...directory.map(r=>r.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[items,directory]);
  const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))&&(!attentionOnly||attentionFor(r).length>0)).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
  const attentionRows=items.filter(r=>attentionFor(r).length>0).sort((a,b)=>b.date.localeCompare(a.date));
  const attentionCount=attentionRows.reduce((sum,r)=>sum+attentionFor(r).length,0);
@@ -151,11 +189,45 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     <p className="mt-1 text-xs text-slate-600">Histórico da mesa, lojistas, faturamento e margens importadas.</p></div>
    <div className="flex flex-wrap gap-2">
     <label className="cursor-pointer rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white">Importar Excel<input type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
+    <button type="button" className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900" onClick={()=>setDirectoryOpen(v=>!v)} aria-expanded={directoryOpen}>Cadastro de Lojistas ({directory.length})</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={csv}>Exportar CSV</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={()=>{const r=empty();save([r,...items]);setSelected(r.id);}}>Nova cotação</button>
    </div>
   </div>
   {notice&&<p role="status" className="rounded-lg bg-cyan-50 p-3 text-sm text-cyan-900">{notice}</p>}
+  {directoryOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-200 bg-teal-50/50 p-4" aria-label="Cadastro de lojistas">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><h3 className="text-lg font-black text-teal-950">Cadastro de Lojistas</h3><p className="text-xs text-slate-600">Dados de contato, interesse de compra e seleção direta nas cotações.</p></div>
+      <button type="button" className="rounded-lg border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-teal-900" onClick={importBuyersFromQuotes}>Cadastrar nomes do histórico</button>
+    </div>
+    <div className="grid gap-3 rounded-xl border bg-white p-3 sm:grid-cols-2 lg:grid-cols-3">
+      {([['name','Nome do lojista *'],['store','Loja / empresa'],['phone','WhatsApp / telefone'],['city','Cidade'],['interests','Modelos / veículos de interesse'],['notes','Observações']] as const).map(([field,label])=><label key={field} className="text-xs font-bold text-slate-700">{label}
+        <input className={control+' mt-1'} value={buyerForm[field]} maxLength={field==='notes'?500:field==='interests'?200:120} onChange={e=>setBuyerForm(b=>({...b,[field]:e.target.value}))}/>
+      </label>)}
+      <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={buyerForm.active} onChange={e=>setBuyerForm(b=>({...b,active:e.target.checked}))}/> Lojista ativo</label>
+      <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3">
+        <button type="button" className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white" onClick={saveBuyerRecord}>{editingBuyer?'Salvar alterações':'Cadastrar lojista'}</button>
+        {editingBuyer&&<button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>{setBuyerForm(freshBuyer());setEditingBuyer('');}}>Cancelar edição</button>}
+      </div>
+    </div>
+    <input className={control} aria-label="Pesquisar lojistas cadastrados" placeholder="Pesquisar lojista, loja, telefone, cidade, interesses..." value={buyerSearch} onChange={e=>setBuyerSearch(e.target.value)}/>
+    <div className="max-h-80 space-y-2 overflow-auto">
+      {directoryMatches.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3">
+        <div className="min-w-0"><p className="text-sm font-bold">{r.name}{!r.active&&<span className="ml-2 text-xs text-slate-500">(inativo)</span>}</p>
+          <p className="text-xs text-slate-600">{[r.store,r.city,r.phone].filter(Boolean).join(' · ')||'Contato não preenchido'}</p>
+          {r.interests&&<p className="text-xs text-slate-600">Interesses: {r.interests}</p>}
+          {r.notes&&<p className="text-xs text-slate-500">Observações: {r.notes}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {whatsappHref(r.phone)&&<a href={whatsappHref(r.phone)} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-300 px-3 py-2 text-xs font-bold text-emerald-800">WhatsApp</a>}
+          <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>{setEditingBuyer(r.id);setBuyerForm({...r});}}>Editar</button>
+          <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>storeDirectory(directory.map(b=>b.id===r.id?{...b,active:!b.active}:b),r.active?'Lojista desativado, histórico preservado.':'Lojista reativado.')}>{r.active?'Desativar':'Reativar'}</button>
+        </div>
+      </div>)}
+      {!directoryMatches.length&&<p className="rounded-lg border bg-white p-3 text-sm text-slate-600">Nenhum lojista cadastrado neste filtro.</p>}
+    </div>
+    <p className="text-xs font-semibold text-amber-900">Cadastro piloto: armazenamento local neste navegador/usuário. Não é compartilhado automaticamente com a equipe da mesa. Os registros existentes não são apagados ao desativar um lojista.</p>
+  </section>}
   <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Versão piloto: dados salvos somente neste navegador e usuário. Ainda não são compartilhados automaticamente entre funcionários. Os valores fiscais e margens históricos são preservados conforme a planilha, sem recálculo automático.</p>
   <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
    {([['Cotações',int(summary.count)],['Faturados',int(summary.invoiced)],['Pendentes',int(summary.pending)],['Margem bruta registrada',money(summary.gross)],['Margem repasse registrada',money(summary.margin)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] text-slate-600">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div>)}
@@ -210,10 +282,23 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
      <p className="mt-1 text-xs text-slate-600">Dias desde a cotação: <strong>{spreadsheetCalculation(active).days===null?'Data não reconhecida':spreadsheetCalculation(active).days+' dia(s)'}</strong> · Regra histórica: {spreadsheetCalculation(active).days===null?'Indisponível':spreadsheetCalculation(active).days>=10?'Calçar novamente':'No prazo'} (apenas referência; confira o status de faturamento)</p>
    </section>
    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+    <label className="text-xs font-semibold">Lojista cadastrado
+      <select className={control+' mt-1'} value={directory.some(r=>r.name===active.buyer)?active.buyer:''} onChange={e=>{if(e.target.value)change(active.id,{buyer:e.target.value});}}>
+        <option value="">Selecione um lojista</option>
+        {directory.filter(r=>r.active||r.name===active.buyer).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(r=><option key={r.id} value={r.name}>{r.name}{r.store?' · '+r.store:''}</option>)}
+      </select>
+      <span className="mt-1 block font-normal text-slate-500">Também é possível digitar um nome manualmente no campo abaixo.</span>
+    </label>
     {([['Placa','plate'],['Modelo','model'],['Ano','year'],['Lojista','buyer'],['Empresa','company'],['Avaliador','appraiser'],['Previsão entrega','delivery'],['Data faturado','invoicedAt']] as const).map(([title,key])=><label key={key} className="text-xs font-semibold">{title}<input className={control+' mt-1'} value={active[key]} onChange={e=>change(active.id,{[key]:e.target.value})}/></label>)}
     {([['KM','km'],['Valor pago','paid'],['Valor calçado','quoted'],['FIPE','fipe'],['Imposto (planilha)','tax'],['Margem bruta (planilha)','gross'],['Margem repasse (planilha)','repasseMargin'],['Comissão (planilha)','commission']] as const).map(([title,key])=><label key={key} className="text-xs font-semibold">{title}<input type="number" className={control+' mt-1'} value={active[key]} onChange={e=>change(active.id,{[key]:Number(e.target.value)||0})}/></label>)}
     <label className="text-xs font-semibold">Situação<select className={control+' mt-1'} value={statusOf(active)} onChange={e=>{const status=e.target.value;change(active.id,{invoiced:status==='Faturado'?'SIM':status==='Não convertido'?'NÃO CONVERTIDO':'',status:status==='Pendente'?'Pendente':''});}}>{['Pendente','Faturado','Não convertido'].map(s=><option key={s}>{s}</option>)}</select></label>
    </div>
+   {directory.some(r=>normalizeBuyer(r.name)===normalizeBuyer(active.buyer))&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
+      <span className="font-bold">Lojista:</span>
+      <span>{directory.find(r=>normalizeBuyer(r.name)===normalizeBuyer(active.buyer))?.store||active.buyer}</span>
+      <span>{directory.find(r=>normalizeBuyer(r.name)===normalizeBuyer(active.buyer))?.phone||'Telefone não informado'}</span>
+      {whatsappHref(directory.find(r=>normalizeBuyer(r.name)===normalizeBuyer(active.buyer))?.phone||'')&&<a className="font-bold text-emerald-800 underline" target="_blank" rel="noreferrer" href={whatsappHref(directory.find(r=>normalizeBuyer(r.name)===normalizeBuyer(active.buyer))?.phone||'')}>Abrir WhatsApp</a>}
+    </div>}
    <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
      <h4 className="font-bold text-amber-950">Acompanhamento deste veículo</h4>
      <p className="mb-3 text-xs text-amber-900">Marque as ações concluídas manualmente. Para registrar novas pendências, desmarque a ação.</p>
