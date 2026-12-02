@@ -291,8 +291,10 @@ const AdminControlCenter:React.FC<{currentUser:User}>=({currentUser})=>{
     };
     setSaving('user');setError('');
     try{
-      await userService.saveManaged(currentUser,next);
-      setUsers(prev=>[...prev.filter(user=>user.email!==email),next]);
+      const saved=await userService.saveManaged(currentUser,next);
+      if(userForm.role==='pricing'&&saved.dmsPermissionOverrides?.captureManage!==userForm.dmsPermissionOverrides.captureManage)
+        throw new Error('A permissão CAPTURE não foi confirmada pelo servidor. Nenhuma liberação será indicada até corrigir o cadastro.');
+      setUsers(prev=>[...prev.filter(user=>user.email!==email),saved]);
       setNewUserOpen(false);
       setEditingUser(null);
       setMessage(base?`${name} atualizado com sucesso.`:`${name} criado em ${selectedCompany.name}.`);
