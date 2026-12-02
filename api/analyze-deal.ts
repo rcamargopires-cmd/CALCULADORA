@@ -68,7 +68,7 @@ const DMS_PERMISSION_KEYS = new Set([
   'crmView','evaluationsView','proposalsView','purchasesView','salesView',
   'stockView','stockWrite','prepView','prepRequest','prepApprove',
   'financeView','financeCreate','financeSettle','documentsView','afterSalesView','workshopView',
-  'assetsView','reportsView','diagnostics','usersManage'
+  'assetsView','reportsView','diagnostics','usersManage','captureManage'
 ]);
 const cleanDmsPermissionOverrides=(raw:any)=>{
   const out:any={};
@@ -85,7 +85,12 @@ const cleanManagedUser=(raw:any)=>{
   const requestedRole=String(raw?.role||'seller').trim();
   const pricingDeskOnly=requestedRole==='pricing'||raw?.pricingDeskOnly===true;
   const role=pricingDeskOnly?'manager':requestedRole;
-  const overrides=pricingDeskOnly?{}:cleanDmsPermissionOverrides(raw?.dmsPermissionOverrides);
+  // The pricing desk is allowed to receive CAPTURE explicitly, but it must
+  // never inherit arbitrary DMS management privileges from this form.
+  const requestedOverrides=cleanDmsPermissionOverrides(raw?.dmsPermissionOverrides);
+  const overrides=pricingDeskOnly?
+    (typeof requestedOverrides.captureManage==='boolean'?{captureManage:requestedOverrides.captureManage}:{})
+    :requestedOverrides;
   return {
     id:emailOf(raw?.email||raw?.id),
     email:emailOf(raw?.email||raw?.id),
@@ -101,7 +106,7 @@ const cleanManagedUser=(raw:any)=>{
     ].map((value:any)=>String(value||'').trim()).filter(Boolean))),
     ...(role==='manager'&&DMS_ACCESS_PROFILES.has(String(raw?.dmsAccessProfile||''))?{dmsAccessProfile:String(raw.dmsAccessProfile)}:{}),
     ...(pricingDeskOnly?{pricingDeskOnly:true}:{}),
-    ...(!pricingDeskOnly&&Object.keys(overrides).length?{dmsPermissionOverrides:overrides}:{}),
+    ...(Object.keys(overrides).length?{dmsPermissionOverrides:overrides}:{}),
     ...(raw?.goals?{goals:raw.goals}:{}),
     ...(raw?.companyPlan?{companyPlan:raw.companyPlan}:{}),
     ...(raw?.companyStatus?{companyStatus:raw.companyStatus}:{}),

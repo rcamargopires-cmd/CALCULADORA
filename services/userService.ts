@@ -142,10 +142,13 @@ export const userService = {
     return context.users;
   },
 
-  saveManaged: async (actor: User, user: User): Promise<void> => {
+  saveManaged: async (actor: User, user: User): Promise<User> => {
     const actorRole = String(actor.role || '');
     if (actorRole !== 'admin' && actorRole !== 'manager') throw new Error('Sem permissão para gerenciar usuários.');
-    await managementRequest('POST', { user: stripUndefined({ ...user, id: user.email }) });
+    const result = await managementRequest('POST', { user: stripUndefined({ ...user, id: user.email }) });
+    if (!result?.user || String(result.user.email||'').toLowerCase()!==user.email.toLowerCase())
+      throw new Error('O servidor não confirmou a gravação do perfil. Consulte a Central Master.');
+    return result.user as User;
   },
 
   deleteManaged: async (actor: User, target: User): Promise<void> => {
