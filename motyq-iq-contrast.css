@@ -176,3 +176,28 @@ body.motyq-graphite .motyq-iq-workspace button[aria-label="Sair do Motyq e troca
   color:#10364a !important; background:#fff !important; border-color:#b7d9e7 !important;
 }
 @media print { #capture-report > header { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }
+
+
+/* Restore contrast for the MOTYQ Voice launcher under the global Graphite theme. */
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button {
+  background: #10364a !important;
+  border-color: #67d5ef !important;
+  color: #ffffff !important;
+}
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button > span,
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button > span > span:first-child {
+  color: #ffffff !important;
+}
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button > span > span:last-child {
+  color: #d7f2ff !important;
+}
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button:hover {
+  background: #16516d !important;
+}
+body.motyq-graphite .motyq-iq-workspace section[aria-label="MOTYQ Voice"] > button:focus-visible {
+  outline: 3px solid #28b8db !important;
+  outline-offset: 3px;
+}
+body.motyq-graphite .motyq-iq-workspace section[aria-label="Três ações principais do Motyq IQ"] > div:first-child > p:first-child {
+  color: #12536e !important;
+}
