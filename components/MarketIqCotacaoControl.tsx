@@ -102,3 +102,5 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <p className="mt-3 text-xs text-slate-600">Diferença bruta entre calçado e pago: <strong>{money(active.quoted-active.paid)}</strong>. Não confundir com margem líquida ou margem de repasse da planilha.</p>
   </div>}
  </section>;
+
+}
