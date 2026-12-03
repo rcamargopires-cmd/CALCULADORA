@@ -67,6 +67,15 @@ const poloDone=capture(polo);
 assert.ok(capture(polo,{destination:'2'}).openedUrl.startsWith('https://app.motyq.com.br/?iq=1&cotacaoExpress=1#motyq-autoavaliar='));
 assert.equal(capture(polo,{destination:null}).openedUrl,'');
 assert.equal(capture(polo,{destination:'3'}).openedUrl,'');
+const staffSample=polo+'\nSolicitação\nEMPRESA OMODA - COBEL\nAVALIADOR Rafael de Melo Cruz\nPrecificador\nLuiz Fernando de Souza';
+const staffCapture=capture(staffSample,{destination:'2'});
+const staffVehicle=lib.decodeAutoAvaliarFavoriteHash(new URL(staffCapture.openedUrl).hash);
+assert.equal(staffVehicle.company,'OMODA - COBEL');
+assert.equal(staffVehicle.appraiser,'Rafael de Melo Cruz');
+assert.ok(staffCapture.confirmed.includes('Rafael de Melo Cruz'));
+assert.ok(!staffCapture.openedUrl.includes('Luiz%20Fernando'));
+assert.ok(!capture(staffSample,{destination:'1'}).openedUrl.includes('Rafael'));
+
 assert.ok(poloDone.openedUrl.startsWith('https://app.motyq.com.br/?iq=1#motyq-autoavaliar='));
 assert.ok(poloDone.confirmed.includes('SPU1I52'));
 assert.ok(!poloDone.openedUrl.includes('AVALIADOR_EXEMPLO'));
