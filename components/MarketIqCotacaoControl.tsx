@@ -381,10 +381,10 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
    <div><h2 className="text-xl font-black text-slate-950">Controle de cotações e repasses</h2>
     <p className="mt-1 text-xs text-slate-600">Histórico da mesa, lojistas, faturamento e margens importadas.</p></div>
    <div className="flex flex-wrap gap-2">
-    <label className={'rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white '+(quoteBusy||quoteStatus!=='ready'?'cursor-not-allowed opacity-50':'cursor-pointer')}>Importar Excel<input disabled={quoteBusy||quoteStatus!=='ready'} type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
+    <label style={{backgroundColor:'#153f51',color:'#ffffff'}} className={'rounded-lg px-4 py-2 text-xs font-bold '+(quoteBusy||quoteStatus!=='ready'?'cursor-not-allowed opacity-50':'cursor-pointer')}>Importar Excel<input disabled={quoteBusy||quoteStatus!=='ready'} type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
     <button type="button" className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900" onClick={()=>setDirectoryOpen(v=>!v)} aria-expanded={directoryOpen}>Cadastro de Lojistas ({directory.length})</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={csv}>Exportar CSV</button>
-    <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-black text-white" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{setExpressOpen(v=>!v);setSelected('');setDraft(null);}}>Cotação Expressa</button>
+    <button type="button" style={{backgroundColor:"#0f766e",color:"#ffffff"}} className="rounded-lg px-3 py-2 text-xs font-black disabled:opacity-50" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{setExpressOpen(v=>!v);setSelected('');setDraft(null);}}>Cotação Expressa</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{void createQuote();}}>Nova cotação</button>
    </div>
   </div>
