@@ -3,9 +3,14 @@ import {db} from '../firebase';
 import type {DealerStockSnapshot,DealerStockVehicle} from './marketIqDealerRadar';
 import type {SharedQuotation} from './quotationWorkspaceCloud';
 
+// Use a Mercosul plate as the comparison key for both historical formats.
+// Old plate digit 5 maps 0=A, 1=B, ..., 9=J. Keep originals untouched in records.
 export const normalizedPlate=(value:string)=>{
- const plate=String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
- return /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate)?plate:'';
+ const plate=String(value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+ if(/^[A-Z]{3}[0-9]{4}$/.test(plate)){
+  return plate.slice(0,4)+String.fromCharCode(65+Number(plate[4]))+plate.slice(5);
+ }
+ return /^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(plate)?plate:'';
 };
 export type StockQuotationMatch={plate:string;model:string;store:string;stockDays:number};
 export function indexStockByPlate(snapshot:DealerStockSnapshot|null|undefined){
