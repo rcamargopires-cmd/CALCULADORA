@@ -20,6 +20,7 @@ import MarketIqQuickDecisionPanel from './MarketIqQuickDecisionPanel';
 import type {DealerStockSnapshot} from '../services/marketIqDealerRadar';
 import {readDealerLocalArchive,persistDealerLocalArchive} from '../services/marketIqDealerLocalArchive';
 import {getDealerCloudArchive,publishDealerCloudArchive} from '../services/marketIqDealerCloudClient';
+import {findArrivalsOnStockPublish} from '../services/quotationStockMatching';
 import MarketIqPlateHistoryPanel from './MarketIqPlateHistoryPanel';
 import MarketIqIntelligentHistoryPanel from './MarketIqIntelligentHistoryPanel';
 import type {ComparableEntry} from '../services/marketIqComparableHistory';
@@ -248,6 +249,23 @@ export default function ManualPricingWorkspace({user}:{user:User}){
    const published=await publishDealerCloudArchive(dealerCompanyId,next);
    setRadarCloudState('shared');setRadarCloudTime(published.publishedAt);
    cloudLastChecked.current=Date.now();
+   // A confirmed Dealer publication is the only trigger. Cross-reference only
+   // active quotations; never treat a plate match as proof of sale/faturamento.
+   try{
+    const matched=await findArrivalsOnStockPublish(dealerCompanyId,next,radarSnapshot);
+    if(matched.length){
+     const recentlyArrived=radarSnapshot?matched.filter(x=>x.newlyEntered):[];
+     const names=matched.slice(0,6).map(x=>x.vehicle.plate).join(', ');
+     setRadarCloudNotice(
+      (recentlyArrived.length?recentlyArrived.length+' placa(s) entraram no estoque desde a fotografia anterior. ':'')+
+      matched.length+' veículo(s) de cotações abertas constam no Dealer: '+names+
+      (matched.length>6?' e outros.':'')+
+      ' Consulte o Controle de Cotações e Repasses. Não indica faturamento.'
+     );
+    }else setRadarCloudNotice('Estoque publicado. Nenhuma placa de cotação aberta localizada.');
+   }catch{
+    setRadarCloudNotice('Estoque publicado, mas não foi possível conferir as cotações neste momento. O controle poderá consultar a base ao abrir.');
+   }
   }catch(error:any){
    setRadarCloudState('error');
    setRadarCloudNotice('Estoque NÃO publicado para a empresa: '+String(error?.message||error));
