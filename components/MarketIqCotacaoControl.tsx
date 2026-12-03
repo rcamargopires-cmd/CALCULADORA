@@ -84,9 +84,12 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
  });
  const [stockSnapshot,setStockSnapshot]=useState<DealerStockSnapshot|null>(null);
+ const [priorStockSnapshot,setPriorStockSnapshot]=useState<DealerStockSnapshot|null>(null);
  const [stockState,setStockState]=useState<'loading'|'ready'|'error'>('loading');
  const [stockPublishedAt,setStockPublishedAt]=useState('');
  const stockByPlate=useMemo(()=>indexStockByPlate(stockSnapshot),[stockSnapshot]);
+ const priorStockByPlate=useMemo(()=>indexStockByPlate(priorStockSnapshot),[priorStockSnapshot]);
+ const newInStock=(r:Quotation)=>!!priorStockSnapshot&&!!arrivedStock(r)&&!priorStockByPlate.has(normalizedPlate(r.plate));
  const arrivedStock=(r:Quotation)=>isOpenQuotation(r)?stockByPlate.get(normalizedPlate(r.plate)):undefined;
   const [items,setItems]=useState<QuotationRecord[]>([]);
  const [quoteStatus,setQuoteStatus]=useState<'loading'|'ready'|'error'>('loading');
@@ -103,10 +106,11 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     const archive=await getDealerCloudArchive(company);
     if(!mounted)return;
     setStockSnapshot(archive?.current||null);
+    setPriorStockSnapshot(archive?.previous||null);
     setStockPublishedAt(archive?.publishedAt||'');
     setStockState('ready');
    }catch{
-    if(mounted){setStockState('error');setStockSnapshot(null);}
+    if(mounted){setStockState('error');setStockSnapshot(null);setPriorStockSnapshot(null);}
    }
   };
   void refresh();
@@ -273,6 +277,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const attentionCount=attentionRows.reduce((sum,r)=>sum+attentionFor(r).length,0);
  const arrivedQuotations=items.filter(r=>!!arrivedStock(r));
  const arrivedPlates=new Set(arrivedQuotations.map(r=>normalizedPlate(r.plate))).size;
+ const newArrivalPlates=new Set(arrivedQuotations.filter(newInStock).map(r=>normalizedPlate(r.plate))).size;
 
 
  const summary=useMemo(()=>({count:rows.length,invoiced:rows.filter(r=>statusOf(r)==='Faturado').length,pending:rows.filter(r=>statusOf(r)==='Pendente').length,gross:rows.reduce((a,r)=>a+r.gross,0),margin:rows.reduce((a,r)=>a+r.repasseMargin,0)}),[rows]);
@@ -356,11 +361,11 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <div className="flex flex-wrap items-center justify-between gap-2">
     <div><h3 className="text-base font-black text-emerald-950">Entradas identificadas no Dealer</h3>
      <p className="text-xs text-emerald-900">{stockState==='loading'?'Conferindo estoque compartilhado...':stockState==='error'?'Não foi possível confirmar o estoque neste momento.':'Conferência automática de placas das cotações abertas com o estoque publicado.'}</p></div>
-    {stockState==='ready'&&<div className="rounded-lg bg-white px-4 py-2 text-center"><p className="text-xs font-bold text-slate-700">Placas localizadas</p><p className="text-2xl font-black text-emerald-900">{arrivedPlates}</p></div>}
+    {stockState==='ready'&&<div className="rounded-lg bg-white px-4 py-2 text-center"><p className="text-xs font-bold text-slate-700">Placas localizadas</p><p className="text-2xl font-black text-emerald-900">{arrivedPlates}</p>{priorStockSnapshot&&<p className="text-xs text-emerald-800">{newArrivalPlates} nova(s) desde o estoque anterior</p>}</div>}
    </div>
    {stockState==='ready'&&arrivedQuotations.length>0&&<div className="mt-3 flex flex-wrap gap-2">
     {arrivedQuotations.slice(0,16).map(r=><button key={r.id} type="button" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-left text-xs font-bold text-emerald-950" onClick={()=>openQuote(r)}>
-     ✓ {normalizedPlate(r.plate)} · {r.model||'Veículo'} · {arrivedStock(r)?.store||'Estoque'}
+     {newInStock(r)?'✅ Entrou':'✓ Consta'} · {normalizedPlate(r.plate)} · {r.model||'Veículo'} · {arrivedStock(r)?.store||'Estoque'}
     </button>)}
     {arrivedQuotations.length>16&&<span className="self-center text-xs text-emerald-900">+ {arrivedQuotations.length-16} cotações identificadas na tabela</span>}
    </div>}
@@ -403,7 +408,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <select aria-label="Filtrar por situação" className={control} value={stage} onChange={e=>setStage(e.target.value)}><option value="">Todas as situações</option>{['Pendente','Faturado','Não convertido'].map(s=><option key={s}>{s}</option>)}</select>
   </div>
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
-  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{arrivedStock(r)?<span className="font-bold text-emerald-800">✓ Entrou no estoque · {arrivedStock(r)?.store||'Dealer'}</span>:statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
+  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{arrivedStock(r)?<span className="font-bold text-emerald-800">{newInStock(r)?'✅ Entrou no estoque':'✓ Consta no estoque'} · {arrivedStock(r)?.store||'Dealer'}</span>:statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
   {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" disabled={quoteBusy||quoteStatus!=='ready'} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveDraft();}}>Salvar alterações</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelected('');setDraft(null);}}>Fechar</button></div>
    <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
      <div className="flex flex-wrap items-center justify-between gap-2">
@@ -438,7 +443,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     </div>}
    <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
      <h4 className="font-bold text-amber-950">Acompanhamento deste veículo</h4>
-     {arrivedStock(active)&&<p className="mt-2 rounded-lg border border-emerald-300 bg-emerald-100 p-2 text-xs font-bold text-emerald-950">✓ Placa {normalizedPlate(active.plate)} localizada no estoque Dealer · {arrivedStock(active)?.store||'Unidade não informada'}. Entrada confirmada pela base publicada, sem alterar o status de faturamento.</p>}
+     {arrivedStock(active)&&<p className="mt-2 rounded-lg border border-emerald-300 bg-emerald-100 p-2 text-xs font-bold text-emerald-950">{newInStock(active)?'✅ Entrada nova identificada:':'✓ Consta no Dealer:'} placa {normalizedPlate(active.plate)} · {arrivedStock(active)?.store||'Unidade não informada'}. Entrada confirmada pela base publicada, sem alterar o status de faturamento.</p>}
 
      <p className="mb-3 text-xs text-amber-900">Marque as ações concluídas manualmente. A entrada pode ser confirmada automaticamente pela placa no estoque publicado; outras ações continuam manuais.</p>
      <div className="grid gap-2 sm:grid-cols-3">
