@@ -7,7 +7,7 @@ export const AUTOAVALIAR_FAVORITE_HASH_KEY='motyq-autoavaliar';
  * Only explicit vehicle-card fields are sent after on-screen confirmation.
  * This function must remain self-contained: toString() becomes a bookmarklet.
  */
-function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao=false){
+function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao:boolean|null=null){
  try{
   const host=String(location.hostname||'').toLowerCase();
   if(host!=='autoavaliar.com.br'&&!host.endsWith('.autoavaliar.com.br')){
@@ -227,6 +227,12 @@ function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao=false){
    '\nNão envia nome do cliente, telefone, chassi, Renavam, login ou fotos.'))return;
   const payload=encodeURIComponent(JSON.stringify({kind:'motyq-autoavaliar-favorite-v1',vehicle,sourceHost:host}));
   if(payload.length>3000){alert('A captura ficou muito grande. Nenhum dado foi enviado.');return;}
+  if(forCotacao===null){
+   const destination=prompt('Enviar ao MOTYQ:\n1 - Nova avaliação IQ\n2 - Controle de Cotações\nDigite 1 ou 2.','1');
+   if(destination===null)return;
+   if(destination.trim()!=='1'&&destination.trim()!=='2'){alert('Destino inválido. Nenhum dado foi enviado.');return;}
+   forCotacao=destination.trim()==='2';
+  }
   const url=targetOrigin+(forCotacao?'/?iq=1&cotacaoExpress=1#motyq-autoavaliar=':'/?iq=1#motyq-autoavaliar=')+payload;
   const tab=window.open(url,'_blank');
   if(!tab){alert('O navegador bloqueou a nova aba. Libere pop-ups para o AutoAvaliar e clique novamente.');return;}
@@ -251,7 +257,7 @@ export function getAutoAvaliarFavoriteBookmarklet(origin:string):string{
 export function getAutoAvaliarCotacaoBookmarklet(origin:string):string{
  const url=new URL(origin);
  if(url.protocol!=='https:'||
-   (url.hostname!=='app.motyq.com.br'&&!/^dealmaster-[a-z0-9-]+\\.vercel\\.app$/.test(url.hostname)))
+   (url.hostname!=='app.motyq.com.br'&&!/^dealmaster-[a-z0-9-]+\.vercel\.app$/.test(url.hostname)))
   throw new Error('Abra o MOTYQ oficial ou seu Preview seguro para copiar o atalho.');
  return 'javascript:('+captureVisibleAutoAvaliarCard.toString()+')('+JSON.stringify(url.origin)+',true)';
 }
