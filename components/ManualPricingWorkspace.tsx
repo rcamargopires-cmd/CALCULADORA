@@ -110,7 +110,9 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  const key='motyq-iq-local-test-'+user.email.toLowerCase();
  const [deskSection,setDeskSection]=useState<'home'|'dashboard'|'pricing'|'consulted'|'approvals'|'history'|'learning'|'archive'|'plateHistory'|'radar'>(()=>{
    if(new URLSearchParams(window.location.hash.replace(/^#/,'')).has('motyq-import')||
-      window.location.hash.startsWith('#'+AUTOAVALIAR_FAVORITE_HASH_KEY+'='))return 'pricing';
+      window.location.hash.startsWith('#'+AUTOAVALIAR_FAVORITE_HASH_KEY+'=')){
+      return new URLSearchParams(window.location.search).get('cotacaoExpress')==='1'?'consulted':'pricing';
+   }
    const previous=sessionStorage.getItem('motyq-iq-active-desk-tab');
    return previous==='home'||previous==='pricing'||previous==='consulted'||previous==='approvals'||previous==='history'||previous==='learning'||previous==='archive'||previous==='plateHistory'||previous==='radar'||previous==='dashboard'?previous:'home';
  });
@@ -120,6 +122,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  const [aquaVehicle,setAquaVehicle]=useState<ConsultedVehicle|null>(null);
  const [expressOpen,setExpressOpen]=useState(false);
  const [favoriteIncoming,setFavoriteIncoming]=useState<ExpressVehicleExtract|null>(null);
+ const [favoriteCotacaoIncoming,setFavoriteCotacaoIncoming]=useState<ExpressVehicleExtract|null>(null);
  const [expressReview,setExpressReview]=useState<{vehicle:ExpressVehicleExtract;assessment:ExpressAssessment}|null>(null);
  // Shared company stock is canonical; this per-user IndexedDB key is offline cache only.
  const captureScope=[user.companyId||'',user.storeId||'',user.email.toLowerCase()].join('|');
@@ -342,10 +345,16 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   try{
    const captured=decodeAutoAvaliarFavoriteHash(fragment);
    if(!captured)throw new Error('A captura recebida estava vazia.');
-   setFavoriteIncoming(captured);
-   setExpressOpen(true);
-   setDeskSection('pricing');
-   try{sessionStorage.setItem('motyq-iq-active-desk-tab','pricing');}catch{}
+   if(new URLSearchParams(window.location.search).get('cotacaoExpress')==='1'){
+    setFavoriteCotacaoIncoming(captured);
+    setDeskSection('consulted');
+    try{sessionStorage.setItem('motyq-iq-active-desk-tab','consulted');}catch{}
+   }else{
+    setFavoriteIncoming(captured);
+    setExpressOpen(true);
+    setDeskSection('pricing');
+    try{sessionStorage.setItem('motyq-iq-active-desk-tab','pricing');}catch{}
+   }
   }catch(error){
    setNotice(error instanceof Error?error.message:'O AutoAvaliar não retornou campos válidos.');
   }
@@ -1203,7 +1212,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  </div>
  {deskSection==='dashboard'?<MarketIqManagementDashboard user={user} onOpenArchive={()=>switchDeskSection('archive')}/>:
   deskSection==='consulted'?<div className="space-y-5">
-    <MarketIqCotacaoControl user={user}/>
+    <MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}/>
     <MarketIqConsultedRepasse user={user}
       vehicleFromDesk={{plate,brand,model,year,km,vehicleType,fipe:fipe?.value||0}}
       incomingVehicle={quoteFromRadar}
