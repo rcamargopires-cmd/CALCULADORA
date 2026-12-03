@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const src=readFileSync('services/quotationExpressCapture.ts','utf8');
+const panel=readFileSync('components/MarketIqCotacaoControl.tsx','utf8');
+const opts={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX};
+for(const code of [src,panel]){
+ const tr=ts.transpileModule(code,{compilerOptions:opts,reportDiagnostics:true});
+ assert.equal(tr.diagnostics?.filter(x=>x.category===ts.DiagnosticCategory.Error).length||0,0);
+}
+const js=ts.transpileModule(src,{compilerOptions:opts}).outputText;
+const {parseExpressAutoAvaliar}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const input=['Placa: ABC-1234','Marca: HYUNDAI','Modelo: CRETA LIMITED','Ano Fab/Mod: 2023/2024','KM: 48.000','FIPE: R$ 110.000','Avaliador: José','Loja: Sorocaba'].join('\n');
+const got=parseExpressAutoAvaliar(input);
+assert.equal(got.plate,'ABC1234');
+assert.equal(got.model,'HYUNDAI CRETA LIMITED');
+assert.equal(got.year,'2023/2024');
+assert.equal(got.km,48000);
+assert.equal(got.fipe,110000);
+assert.equal(got.appraiser,'José');
+assert.equal(got.company,'Sorocaba');
+assert.equal(parseExpressAutoAvaliar('Placa: ABC1C34\nModelo: Creta').plate,'ABC1C34');
+assert.equal(parseExpressAutoAvaliar('Sem dados').plate,'');
+assert.ok(panel.includes('Cotação Expressa'));
+assert.ok(panel.includes('parseExpressAutoAvaliar(expressText)'));
+assert.ok(panel.includes('expressDuplicates.length'));
+assert.ok(panel.includes('normalizedPlate(r.plate)===expressPlate'));
+assert.ok(panel.includes('writeQuotation(company,ready,email,existing?.revision)'));
+assert.ok(panel.includes('Salvar e próximo'));
+assert.ok(panel.includes('setExpressDraft(empty())'));
+assert.ok(!panel.includes('localStorage.setItem(\'motyq:express'), 'Never persist pasted AutoAvaliar text without user confirmation');
+console.log('Cotação Expressa: parser, empty inputs, UI, duplicate review and save-and-next verified.');
