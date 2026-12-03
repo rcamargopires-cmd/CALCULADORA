@@ -7,7 +7,7 @@ export const AUTOAVALIAR_FAVORITE_HASH_KEY='motyq-autoavaliar';
  * Only explicit vehicle-card fields are sent after on-screen confirmation.
  * This function must remain self-contained: toString() becomes a bookmarklet.
  */
-function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao=false){
+function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao:boolean|null=null){
  try{
   const host=String(location.hostname||'').toLowerCase();
   if(host!=='autoavaliar.com.br'&&!host.endsWith('.autoavaliar.com.br')){
@@ -216,13 +216,49 @@ function captureVisibleAutoAvaliarCard(targetOrigin:string,forCotacao=false){
    alert('Não foi possível identificar nenhum dado básico da ficha (placa, ano ou KM). Nenhum dado foi enviado.');
    return;
   }
+  if(forCotacao===null){
+   const destination=prompt('Enviar ao MOTYQ:\n1 - Nova avaliação IQ\n2 - Controle de Cotações\nDigite 1 ou 2.','1');
+   if(destination===null)return;
+   if(destination.trim()!=='1'&&destination.trim()!=='2'){alert('Destino inválido. Nenhum dado foi enviado.');return;}
+   forCotacao=destination.trim()==='2';
+  }
+  // Explicit quotation-only staff fields; never use customer or requester labels.
+  const staffField=(key:string):string=>{
+   const pattern=new RegExp('^[^\\p{L}\\p{N}]*'+key+'(?:\\s*[:=|]\\s*|\\s+|$)(.*)$','iu');
+   const valid=(v:string)=>v.length>=3&&v.length<=100&&/^[\p{L}\p{M}][\p{L}\p{M} .&'-]*$/u.test(v)&&
+    !/\b(?:AVALIACAO|PRECIFICADOR|SOLICITANTE|CLIENTE|EMPRESA|AVALIADOR|DATA|STATUS|TELEFONE)\b/.test(normalize(v));
+   const read=(raw:string)=>{const m=raw.match(pattern);return m?m[1].trim():'';};
+   const values=new Set<string>();
+   for(let i=0;i<lines.length;i++){
+    if(!pattern.test(lines[i]))continue;
+    const v=read(lines[i])||String(lines[i+1]||'').trim();
+    if(valid(v))values.add(v);
+   }
+   // Conflicting values require manual review, not a guess.
+   if(values.size===1)return Array.from(values)[0];
+   if(values.size>1)return '';
+   const els=Array.from(document.querySelectorAll?.('span,td,th,label,small,b,strong,div')||[]).slice(0,10000);
+   for(const el of els){
+    const label=String((el as HTMLElement).innerText||'').trim();
+    if(!pattern.test(label)||read(label))continue;
+    const sibling=String((el.nextElementSibling as HTMLElement|null)?.innerText||'').trim();
+    if(valid(sibling))values.add(sibling);
+    const row=String((el.parentElement as HTMLElement|null)?.innerText||'').replace(/\s+/g,' ').trim();
+    const v=read(row);if(valid(v))values.add(v);
+   }
+   return values.size===1?Array.from(values)[0]:'';
+  };
+  const company=forCotacao?staffField('EMPRESA'):'';
+  const appraiser=forCotacao?staffField('AVALIADOR'):'';
   const vehicle={
-   brand,model,plate,yearManufacture,yearModel,km,fipeReference,conditionScore
+   brand,model,plate,yearManufacture,yearModel,km,fipeReference,conditionScore,
+   ...(forCotacao?{company,appraiser}:{})
   };
   if(!confirm('Enviar somente os dados deste veículo ao Motyq?\n'+
    (brand||'Marca a conferir')+' '+model+'\n'+
    'Placa: '+(plate||'não identificada')+'  Ano: '+yearManufacture+'/'+yearModel+
    '  KM: '+(km===null?'a conferir':km)+
+   (forCotacao?'\nEmpresa: '+(company||'a conferir')+'\nAvaliador: '+(appraiser||'a conferir'):'')+
    (missing.length?'\nATENÇÃO: preencher no Motyq: '+missing.join(', ')+'.':'')+
    '\nNão envia nome do cliente, telefone, chassi, Renavam, login ou fotos.'))return;
   const payload=encodeURIComponent(JSON.stringify({kind:'motyq-autoavaliar-favorite-v1',vehicle,sourceHost:host}));
@@ -251,7 +287,7 @@ export function getAutoAvaliarFavoriteBookmarklet(origin:string):string{
 export function getAutoAvaliarCotacaoBookmarklet(origin:string):string{
  const url=new URL(origin);
  if(url.protocol!=='https:'||
-   (url.hostname!=='app.motyq.com.br'&&!/^dealmaster-[a-z0-9-]+\\.vercel\\.app$/.test(url.hostname)))
+   (url.hostname!=='app.motyq.com.br'&&!/^dealmaster-[a-z0-9-]+\.vercel\.app$/.test(url.hostname)))
   throw new Error('Abra o MOTYQ oficial ou seu Preview seguro para copiar o atalho.');
  return 'javascript:('+captureVisibleAutoAvaliarCard.toString()+')('+JSON.stringify(url.origin)+',true)';
 }
@@ -283,5 +319,6 @@ export function decodeAutoAvaliarFavoriteHash(hash:string):ExpressVehicleExtract
   throw new Error('A avaliação veio sem identificação suficiente. Confira o AutoAvaliar.');
  if(!clean.plate||!clean.yearModel||clean.km===null)
   clean.warnings.push('Faltaram campos no botão do navegador. Preencha placa, ano e KM manualmente antes de consultar a FIPE.');
- return clean;
+ const staff=(x:unknown)=>typeof x==='string'&&x.length<=100&&/^[\p{L}\p{M}][\p{L}\p{M} .&'-]*$/u.test(x)?x.trim():'';
+ return {...clean,company:staff(v.company),appraiser:staff(v.appraiser)};
 }
