@@ -11,6 +11,8 @@ import {getDealerCloudArchive} from '../services/marketIqDealerCloudClient';
 import type {DealerStockSnapshot} from '../services/marketIqDealerRadar';
 import {indexStockByPlate,normalizedPlate,isOpenQuotation} from '../services/quotationStockMatching';
 import {parseExpressAutoAvaliar} from '../services/quotationExpressCapture';
+import {getAutoAvaliarCotacaoBookmarklet} from '../services/marketIqAutoAvaliarFavorite';
+import type {ExpressVehicleExtract} from '../services/marketIqExpress';
 
 type BuyerRecord=QuotationBuyer;
 const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
@@ -79,7 +81,7 @@ const parse=(buffer:ArrayBuffer):Quotation[]=>{
   rate:number(get(row,17)),commission:number(get(row,18)),invoicedAt:dateText(get(row,19)),invoiced:asText(get(row,20))
  }));
 };
-export default function MarketIqCotacaoControl({user}:{user:User}){
+export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user:User;initialFavorite?:ExpressVehicleExtract|null}){
  const key='motyq:cotacao-control:v1:'+companyIdForUser(user)+':'+String(user.email||'').toLowerCase();
  const [localBackup]=useState<Quotation[]>(()=>{
    try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
@@ -102,6 +104,29 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [expressText,setExpressText]=useState('');
  const [expressDraft,setExpressDraft]=useState<Quotation>(empty);
  const [expressEditId,setExpressEditId]=useState('');
+ const [expressShortcutNotice,setExpressShortcutNotice]=useState('');
+ useEffect(()=>{
+  if(!initialFavorite)return;
+  setExpressDraft({...empty(),
+   plate:initialFavorite.plate||'',
+   model:[initialFavorite.brand,initialFavorite.model].filter(Boolean).join(' ').trim().slice(0,200),
+   year:[initialFavorite.yearManufacture,initialFavorite.yearModel].filter(Boolean).join('/'),
+   km:initialFavorite.km??0,
+   fipe:initialFavorite.fipeReference??0
+  });
+  setExpressText('');
+  setExpressEditId('');
+  setExpressOpen(true);
+  setNotice('Avaliação recebida do AutoAvaliar. Confira placa, modelo, ano, KM e FIPE. Complete pago, calçado e lojista para salvar.');
+ },[initialFavorite]);
+ const copyExpressShortcut=async()=>{
+  try{
+   const code=getAutoAvaliarCotacaoBookmarklet(window.location.origin);
+   if(!navigator.clipboard?.writeText)throw Error('Seu navegador não permitiu copiar o atalho.');
+   await navigator.clipboard.writeText(code);
+   setExpressShortcutNotice('Atalho copiado. No Chrome, crie um favorito chamado Enviar Cotação MOTYQ, edite o endereço desse favorito e cole o código. Depois, clique nele com a ficha aberta no AutoAvaliar.');
+  }catch(error){setExpressShortcutNotice(error instanceof Error?error.message:'Não foi possível copiar o atalho.');}
+ };
  const company=companyIdForUser(user);
  const email=String(user.email||'').toLowerCase();
  useEffect(()=>{
@@ -370,10 +395,17 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
   {expressOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-400 bg-teal-50 p-4" aria-label="Cotação Expressa">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <div><h3 className="text-lg font-black text-teal-950">Cotação Expressa · AutoAvaliar</h3>
-     <p className="text-xs text-teal-900">Cole os dados da avaliação. Confira o veículo e preencha apenas pago, calçado e lojista.</p></div>
+     <p className="text-xs text-teal-900">Um clique na avaliação do AutoAvaliar preenche o veículo; confirme e complete os três campos.</p></div>
     <button type="button" className="text-xs font-bold text-teal-900 underline" onClick={()=>setExpressOpen(false)}>Fechar</button>
    </div>
-   <label className="block text-xs font-semibold text-slate-800">Texto copiado do AutoAvaliar
+   <div className="rounded-lg border border-teal-300 bg-white p-3 text-xs text-teal-950">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <div><p className="font-black">Enviar do AutoAvaliar com um clique</p><p>Configure uma vez o favorito no Chrome do analista. Na ficha aberta no AutoAvaliar, clique em “Enviar Cotação MOTYQ”. A página do MOTYQ abre com os dados para conferência. Nenhuma cotação é salva sem confirmação.</p></div>
+     <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white" onClick={()=>{void copyExpressShortcut();}}>Copiar botão para favoritos</button>
+    </div>
+    {expressShortcutNotice&&<p role="status" className="mt-2 rounded bg-teal-50 p-2">{expressShortcutNotice}</p>}
+   </div>
+   <label className="block text-xs font-semibold text-slate-800">Alternativa: texto copiado do AutoAvaliar
     <textarea className={control+' mt-1 min-h-24'} value={expressText} onChange={e=>setExpressText(e.target.value)} placeholder={'Placa: ABC-1234\nMarca: Hyundai\nModelo: Creta Limited\nAno Fab/Mod: 2023/2024\nKM: 48000\nFIPE: R$ 110.000'}/>
    </label>
    <button type="button" className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white" onClick={applyExpressCapture}>Preencher dados copiados</button>
