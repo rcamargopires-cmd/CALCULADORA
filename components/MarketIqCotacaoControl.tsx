@@ -7,6 +7,9 @@ import {buyerNameKey,importQuotationBuyers,saveQuotationBuyer,watchQuotationBuye
 import type {QuotationBuyer} from '../services/quotationBuyerCloud';
 import {INITIAL_PERIODS,listenQuotations,listenQuotationPeriods,migrateQuotations,quoteFingerprint,setQuotationPeriod,updateQuotationTasks,writeQuotation} from '../services/quotationWorkspaceCloud';
 import type {SharedQuotation,QuotationRecord,QuotationTasks} from '../services/quotationWorkspaceCloud';
+import {getDealerCloudArchive} from '../services/marketIqDealerCloudClient';
+import type {DealerStockSnapshot} from '../services/marketIqDealerRadar';
+import {indexStockByPlate,normalizedPlate,isOpenQuotation} from '../services/quotationStockMatching';
 
 type BuyerRecord=QuotationBuyer;
 const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
@@ -80,7 +83,12 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [localBackup]=useState<Quotation[]>(()=>{
    try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
  });
- const [items,setItems]=useState<QuotationRecord[]>([]);
+ const [stockSnapshot,setStockSnapshot]=useState<DealerStockSnapshot|null>(null);
+ const [stockState,setStockState]=useState<'loading'|'ready'|'error'>('loading');
+ const [stockPublishedAt,setStockPublishedAt]=useState('');
+ const stockByPlate=useMemo(()=>indexStockByPlate(stockSnapshot),[stockSnapshot]);
+ const arrivedStock=(r:Quotation)=>isOpenQuotation(r)?stockByPlate.get(normalizedPlate(r.plate)):undefined;
+  const [items,setItems]=useState<QuotationRecord[]>([]);
  const [quoteStatus,setQuoteStatus]=useState<'loading'|'ready'|'error'>('loading');
  const [quoteError,setQuoteError]=useState('');
  const [quoteBusy,setQuoteBusy]=useState(false);
@@ -88,6 +96,25 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [draft,setDraft]=useState<Quotation|null>(null);
  const company=companyIdForUser(user);
  const email=String(user.email||'').toLowerCase();
+ useEffect(()=>{
+  let mounted=true;
+  const refresh=async()=>{
+   try{
+    const archive=await getDealerCloudArchive(company);
+    if(!mounted)return;
+    setStockSnapshot(archive?.current||null);
+    setStockPublishedAt(archive?.publishedAt||'');
+    setStockState('ready');
+   }catch{
+    if(mounted){setStockState('error');setStockSnapshot(null);}
+   }
+  };
+  void refresh();
+  const onFocus=()=>{if(document.visibilityState==='visible')void refresh();};
+  window.addEventListener('focus',onFocus);
+  return ()=>{mounted=false;window.removeEventListener('focus',onFocus);};
+ },[company]);
+
  const buyerKey=key+':buyers';
  // Snapshot local remains untouched until the operator explicitly migrates it.
  const [legacyBuyers]=useState<BuyerRecord[]>(()=>{
@@ -203,7 +230,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    if(['Faturado','Não convertido'].includes(statusOf(r)))return [];
    const days=daysSince(r.date);
    if(days===null||days<0)return [];
-   return FOLLOWUP_KINDS.filter(kind=>days>=periods[kind]&&!checks[r.id]?.[kind]);
+   return FOLLOWUP_KINDS.filter(kind=>days>=periods[kind]&&!checks[r.id]?.[kind]&&!(kind==='entry'&&arrivedStock(r)));
  };
   const [query,setQuery]=useState(''),[buyer,setBuyer]=useState(''),[stage,setStage]=useState(''),[selected,setSelected]=useState(''),[notice,setNotice]=useState('');
  const openQuote=(r:Quotation)=>{setSelected(r.id);setDraft({...r});};
@@ -244,6 +271,9 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))&&(!attentionOnly||attentionFor(r).length>0)).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
  const attentionRows=items.filter(r=>attentionFor(r).length>0).sort((a,b)=>b.date.localeCompare(a.date));
  const attentionCount=attentionRows.reduce((sum,r)=>sum+attentionFor(r).length,0);
+ const arrivedQuotations=items.filter(r=>!!arrivedStock(r));
+ const arrivedPlates=new Set(arrivedQuotations.map(r=>normalizedPlate(r.plate))).size;
+
 
  const summary=useMemo(()=>({count:rows.length,invoiced:rows.filter(r=>statusOf(r)==='Faturado').length,pending:rows.filter(r=>statusOf(r)==='Pendente').length,gross:rows.reduce((a,r)=>a+r.gross,0),margin:rows.reduce((a,r)=>a+r.repasseMargin,0)}),[rows]);
  const byBuyer=useMemo(()=>Object.entries(rows.reduce<Record<string,number>>((a,r)=>{if(r.buyer)a[r.buyer]=(a[r.buyer]||0)+1;return a;},{})).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([name,count])=>({name,count})),[rows]);
@@ -322,6 +352,20 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     <p className="text-xs font-semibold text-amber-900">O cadastro de lojistas é compartilhado pelo Firebase entre usuários autorizados da empresa. Cotações e pendências também são compartilhadas. O backup anterior permanece no navegador.</p>
   </section>}
   <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Cotações, lojistas, prazos e pendências agora são compartilhados no Firebase. Importe ou migre registros antigos sem sobrescrever o histórico. Valores fiscais e margens históricos permanecem preservados.</p>
+  <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" aria-label="Entrada no estoque por placa">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <div><h3 className="text-base font-black text-emerald-950">Entradas identificadas no Dealer</h3>
+     <p className="text-xs text-emerald-900">{stockState==='loading'?'Conferindo estoque compartilhado...':stockState==='error'?'Não foi possível confirmar o estoque neste momento.':'Conferência automática de placas das cotações abertas com o estoque publicado.'}</p></div>
+    {stockState==='ready'&&<div className="rounded-lg bg-white px-4 py-2 text-center"><p className="text-xs font-bold text-slate-700">Placas localizadas</p><p className="text-2xl font-black text-emerald-900">{arrivedPlates}</p></div>}
+   </div>
+   {stockState==='ready'&&arrivedQuotations.length>0&&<div className="mt-3 flex flex-wrap gap-2">
+    {arrivedQuotations.slice(0,16).map(r=><button key={r.id} type="button" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-left text-xs font-bold text-emerald-950" onClick={()=>openQuote(r)}>
+     ✓ {normalizedPlate(r.plate)} · {r.model||'Veículo'} · {arrivedStock(r)?.store||'Estoque'}
+    </button>)}
+    {arrivedQuotations.length>16&&<span className="self-center text-xs text-emerald-900">+ {arrivedQuotations.length-16} cotações identificadas na tabela</span>}
+   </div>}
+   {stockState==='ready'&&<p className="mt-2 text-xs text-emerald-900">{arrivedQuotations.length?'A pendência “Verificar entrada” fica resolvida por conferência de estoque enquanto a placa permanecer na base publicada.':'Nenhuma placa de cotação aberta localizada na base publicada.'} O vínculo confirma presença no Dealer, não faturamento ou conclusão de venda.{stockPublishedAt?' Estoque publicado em '+new Date(stockPublishedAt).toLocaleString('pt-BR')+'.':''}</p>}
+  </section>
   <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
    {([['Cotações',int(summary.count)],['Faturados',int(summary.invoiced)],['Pendentes',int(summary.pending)],['Margem bruta registrada',money(summary.gross)],['Margem repasse registrada',money(summary.margin)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] text-slate-600">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div>)}
   </div>
@@ -359,7 +403,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    <select aria-label="Filtrar por situação" className={control} value={stage} onChange={e=>setStage(e.target.value)}><option value="">Todas as situações</option>{['Pendente','Faturado','Não convertido'].map(s=><option key={s}>{s}</option>)}</select>
   </div>
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
-  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
+  <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{arrivedStock(r)?<span className="font-bold text-emerald-800">✓ Entrou no estoque · {arrivedStock(r)?.store||'Dealer'}</span>:statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
   {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" disabled={quoteBusy||quoteStatus!=='ready'} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveDraft();}}>Salvar alterações</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelected('');setDraft(null);}}>Fechar</button></div>
    <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
      <div className="flex flex-wrap items-center justify-between gap-2">
@@ -394,11 +438,13 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     </div>}
    <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
      <h4 className="font-bold text-amber-950">Acompanhamento deste veículo</h4>
-     <p className="mb-3 text-xs text-amber-900">Marque as ações concluídas manualmente. Para registrar novas pendências, desmarque a ação.</p>
+     {arrivedStock(active)&&<p className="mt-2 rounded-lg border border-emerald-300 bg-emerald-100 p-2 text-xs font-bold text-emerald-950">✓ Placa {normalizedPlate(active.plate)} localizada no estoque Dealer · {arrivedStock(active)?.store||'Unidade não informada'}. Entrada confirmada pela base publicada, sem alterar o status de faturamento.</p>}
+
+     <p className="mb-3 text-xs text-amber-900">Marque as ações concluídas manualmente. A entrada pode ser confirmada automaticamente pela placa no estoque publicado; outras ações continuam manuais.</p>
      <div className="grid gap-2 sm:grid-cols-3">
        {FOLLOWUP_KINDS.map(kind=><label key={kind} className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-white p-3 text-sm font-semibold">
-         <input type="checkbox" checked={!!checks[active.id]?.[kind]} disabled={quoteBusy||quoteStatus!=='ready'} onChange={e=>{void setCheck(active.id,kind,e.target.checked);}} />
-         <span>{FOLLOWUP_LABELS[kind]}<small className="block text-xs font-normal text-slate-600">{checks[active.id]?.[kind]?'Concluído em '+checks[active.id][kind]:'Prazo: '+periods[kind]+' dias desde a cotação'}</small></span>
+         <input type="checkbox" checked={!!checks[active.id]?.[kind]||(kind==='entry'&&!!arrivedStock(active))} disabled={quoteBusy||quoteStatus!=='ready'||(kind==='entry'&&!!arrivedStock(active))} onChange={e=>{void setCheck(active.id,kind,e.target.checked);}} />
+         <span>{FOLLOWUP_LABELS[kind]}<small className="block text-xs font-normal text-slate-600">{kind==='entry'&&arrivedStock(active)?'Confirmado no estoque publicado':checks[active.id]?.[kind]?'Concluído em '+checks[active.id][kind]:'Prazo: '+periods[kind]+' dias desde a cotação'}</small></span>
        </label>)}
      </div>
      <p className="mt-3 text-xs font-semibold text-amber-900">Status de atenção: {attentionFor(active).length?attentionFor(active).length+' ação(ões) vencida(s)':'Sem pendência vencida'}</p>
