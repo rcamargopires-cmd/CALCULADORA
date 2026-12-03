@@ -10,6 +10,7 @@ import type {SharedQuotation,QuotationRecord,QuotationTasks} from '../services/q
 import {getDealerCloudArchive} from '../services/marketIqDealerCloudClient';
 import type {DealerStockSnapshot} from '../services/marketIqDealerRadar';
 import {indexStockByPlate,normalizedPlate,isOpenQuotation} from '../services/quotationStockMatching';
+import {parseExpressAutoAvaliar} from '../services/quotationExpressCapture';
 
 type BuyerRecord=QuotationBuyer;
 const freshBuyer=():BuyerRecord=>({id:'lojista-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:'',store:'',phone:'',city:'',interests:'',notes:'',active:true});
@@ -97,6 +98,10 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
  const [quoteBusy,setQuoteBusy]=useState(false);
  const [progress,setProgress]=useState('');
  const [draft,setDraft]=useState<Quotation|null>(null);
+ const [expressOpen,setExpressOpen]=useState(false);
+ const [expressText,setExpressText]=useState('');
+ const [expressDraft,setExpressDraft]=useState<Quotation>(empty);
+ const [expressEditId,setExpressEditId]=useState('');
  const company=companyIdForUser(user);
  const email=String(user.email||'').toLowerCase();
  useEffect(()=>{
@@ -282,6 +287,48 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
 
  const summary=useMemo(()=>({count:rows.length,invoiced:rows.filter(r=>statusOf(r)==='Faturado').length,pending:rows.filter(r=>statusOf(r)==='Pendente').length,gross:rows.reduce((a,r)=>a+r.gross,0),margin:rows.reduce((a,r)=>a+r.repasseMargin,0)}),[rows]);
  const byBuyer=useMemo(()=>Object.entries(rows.reduce<Record<string,number>>((a,r)=>{if(r.buyer)a[r.buyer]=(a[r.buyer]||0)+1;return a;},{})).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([name,count])=>({name,count})),[rows]);
+ const expressPlate=normalizedPlate(expressDraft.plate);
+ const expressDuplicates=expressPlate?items.filter(r=>normalizedPlate(r.plate)===expressPlate&&r.id!==expressEditId&&isOpenQuotation(r)):[];
+ const expressStock=expressPlate?stockSnapshot?.vehicles.find(v=>normalizedPlate(v.plate)===expressPlate):undefined;
+ const expressCalc=spreadsheetCalculation(expressDraft);
+ const applyExpressCapture=()=>{
+  const captured=parseExpressAutoAvaliar(expressText);
+  if(!captured.plate&&!captured.model){setNotice('Não encontrei placa nem modelo identificados. Cole os campos com seus rótulos ou preencha manualmente.');return;}
+  setExpressDraft(old=>({...old,...Object.fromEntries(Object.entries(captured).filter(([,value])=>Boolean(value))),
+   model:captured.model||old.model,plate:captured.plate||old.plate,
+   year:captured.year||old.year,km:captured.km||old.km,
+   fipe:captured.fipe||old.fipe,company:captured.company||old.company,appraiser:captured.appraiser||old.appraiser
+  }));
+  setExpressEditId('');
+  setNotice('Dados extraídos do texto. Confira placa, modelo e ano antes de salvar.');
+ };
+ const loadExpressExisting=(r:QuotationRecord)=>{
+  setExpressDraft({...r});setExpressEditId(r.id);
+  setNotice('Cotação existente carregada. Os valores atuais foram preservados até você salvar.');
+ };
+ const saveExpress=async()=>{
+  if(quoteStatus!=='ready'||quoteBusy)return;
+  const key=normalizedPlate(expressDraft.plate);
+  if(!key){setNotice('Informe uma placa brasileira válida para salvar.');return;}
+  if(!expressDraft.model.trim()){setNotice('Informe ou confirme o modelo do veículo.');return;}
+  if(!expressDraft.year.trim()){setNotice('Informe ou confirme o ano/modelo do veículo.');return;}
+  if(!expressDraft.buyer.trim()||!Number.isFinite(expressDraft.paid)||expressDraft.paid<=0||
+     !Number.isFinite(expressDraft.quoted)||expressDraft.quoted<=0){
+   setNotice('Preencha os três campos: valor pago, valor calçado e lojista.');return;
+  }
+  if(expressDuplicates.length){setNotice('Esta placa já tem cotação aberta. Abra o registro existente antes de salvar, para evitar duplicidade.');return;}
+  const existing=expressEditId?items.find(r=>r.id===expressEditId):undefined;
+  if(expressEditId&&!existing){setNotice('A cotação existente foi modificada. Atualize os dados antes de salvar.');return;}
+  const {tax,gross,commission,rate}=spreadsheetCalculation(expressDraft);
+  const ready={...expressDraft,date:expressDraft.date||todayLocal(),plate:expressDraft.plate.trim().toUpperCase(),tax,gross,commission,rate};
+  setQuoteBusy(true);
+  try{
+   await writeQuotation(company,ready,email,existing?.revision);
+   setExpressDraft(empty());setExpressText('');setExpressEditId('');
+   setNotice('Cotação salva e compartilhada. Pronto para o próximo veículo.');
+  }catch(e){setNotice(e instanceof Error?e.message:'Falha ao salvar. Os dados foram mantidos para nova tentativa.');}
+  finally{setQuoteBusy(false);}
+ };
  const upload=async(file:File|undefined)=>{
   if(!file||quoteStatus!=='ready'||quoteBusy)return;
   try{
@@ -310,6 +357,7 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
     <label className={'rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white '+(quoteBusy||quoteStatus!=='ready'?'cursor-not-allowed opacity-50':'cursor-pointer')}>Importar Excel<input disabled={quoteBusy||quoteStatus!=='ready'} type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
     <button type="button" className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900" onClick={()=>setDirectoryOpen(v=>!v)} aria-expanded={directoryOpen}>Cadastro de Lojistas ({directory.length})</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={csv}>Exportar CSV</button>
+    <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-black text-white" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{setExpressOpen(v=>!v);setSelected('');setDraft(null);}}>Cotação Expressa</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" disabled={quoteBusy||quoteStatus!=='ready'} onClick={()=>{void createQuote();}}>Nova cotação</button>
    </div>
   </div>
@@ -319,6 +367,48 @@ export default function MarketIqCotacaoControl({user}:{user:User}){
    {progress&&<span role="status">{progress}</span>}
   </div>
   {notice&&<p role="status" className="rounded-lg bg-cyan-50 p-3 text-sm text-cyan-900">{notice}</p>}
+  {expressOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-400 bg-teal-50 p-4" aria-label="Cotação Expressa">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <div><h3 className="text-lg font-black text-teal-950">Cotação Expressa · AutoAvaliar</h3>
+     <p className="text-xs text-teal-900">Cole os dados da avaliação. Confira o veículo e preencha apenas pago, calçado e lojista.</p></div>
+    <button type="button" className="text-xs font-bold text-teal-900 underline" onClick={()=>setExpressOpen(false)}>Fechar</button>
+   </div>
+   <label className="block text-xs font-semibold text-slate-800">Texto copiado do AutoAvaliar
+    <textarea className={control+' mt-1 min-h-24'} value={expressText} onChange={e=>setExpressText(e.target.value)} placeholder={'Placa: ABC-1234\nMarca: Hyundai\nModelo: Creta Limited\nAno Fab/Mod: 2023/2024\nKM: 48000\nFIPE: R$ 110.000'}/>
+   </label>
+   <button type="button" className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white" onClick={applyExpressCapture}>Preencher dados copiados</button>
+   <div className="grid gap-3 rounded-lg bg-white p-3 sm:grid-cols-4">
+    {([['Placa','plate'],['Modelo','model'],['Ano/modelo','year']] as const).map(([label,key])=>
+     <label key={key} className="text-xs font-semibold">{label}
+      <input className={control+' mt-1'} value={expressDraft[key]} onChange={e=>{setExpressDraft(p=>({...p,[key]:e.target.value}));setExpressEditId('');}}/>
+     </label>)}
+    <label className="text-xs font-semibold">KM <input type="number" min="0" className={control+' mt-1'} value={expressDraft.km||''} onChange={e=>setExpressDraft(p=>({...p,km:Number(e.target.value)||0}))}/></label>
+    <label className="text-xs font-semibold">FIPE <input type="number" min="0" className={control+' mt-1'} value={expressDraft.fipe||''} onChange={e=>setExpressDraft(p=>({...p,fipe:Number(e.target.value)||0}))}/></label>
+    <label className="text-xs font-semibold">Empresa <input className={control+' mt-1'} value={expressDraft.company} onChange={e=>setExpressDraft(p=>({...p,company:e.target.value}))}/></label>
+    <label className="text-xs font-semibold">Avaliador <input className={control+' mt-1'} value={expressDraft.appraiser} onChange={e=>setExpressDraft(p=>({...p,appraiser:e.target.value}))}/></label>
+   </div>
+   {expressStock&&<p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs font-bold text-blue-950">Veículo localizado no Dealer: {expressStock.plate} · {expressStock.model} · {expressStock.store}. Confira se os dados correspondem à avaliação.</p>}
+   {expressDuplicates.length>0&&<div className="rounded-lg border-2 border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+    <p>Já existe cotação aberta para essa placa (inclusive equivalência antiga/Mercosul). Não será criada outra automaticamente.</p>
+    <div className="mt-2 flex flex-wrap gap-2">{expressDuplicates.slice(0,5).map(r=><button type="button" key={r.id} className="rounded-lg border border-amber-600 bg-white px-3 py-2 font-bold" onClick={()=>loadExpressExisting(r)}>Carregar {r.plate} · {r.model||'veículo'} · {r.date}</button>)}</div>
+   </div>}
+   <div className="grid gap-3 rounded-lg border border-teal-300 bg-white p-3 sm:grid-cols-3">
+    <label className="text-xs font-black">Valor pago (R$)
+     <input type="number" min="0" className={control+' mt-1'} value={expressDraft.paid||''} onChange={e=>setExpressDraft(p=>({...p,paid:Number(e.target.value)||0}))}/>
+    </label>
+    <label className="text-xs font-black">Valor calçado (R$)
+     <input type="number" min="0" className={control+' mt-1'} value={expressDraft.quoted||''} onChange={e=>setExpressDraft(p=>({...p,quoted:Number(e.target.value)||0}))}/>
+    </label>
+    <label className="text-xs font-black">Lojista
+     <input className={control+' mt-1'} list="motyq-express-buyers" value={expressDraft.buyer} onChange={e=>setExpressDraft(p=>({...p,buyer:e.target.value}))} placeholder="Escolher ou digitar"/>
+     <datalist id="motyq-express-buyers">{directory.filter(r=>r.active).map(r=><option key={r.id} value={r.name}/>)}</datalist>
+    </label>
+   </div>
+   <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="text-xs text-slate-700">Diferença simples: <strong>{money(expressDraft.quoted-expressDraft.paid)}</strong> · Margem bruta estimada: <strong>{expressCalc.valid?money(expressCalc.gross):'Preencha os valores'}</strong><p>Impostos e comissão seguem as regras atuais; margem de repasse manual preservada.</p></div>
+    <button type="button" disabled={quoteBusy||quoteStatus!=='ready'||expressDuplicates.length>0} className="rounded-lg bg-emerald-700 px-5 py-3 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={()=>{void saveExpress();}}>{quoteBusy?'Salvando...':expressEditId?'Atualizar e próximo':'Salvar e próximo'}</button>
+   </div>
+  </section>}
   {directoryOpen&&<section className="space-y-3 rounded-xl border-2 border-teal-200 bg-teal-50/50 p-4" aria-label="Cadastro de lojistas">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h3 className="text-lg font-black text-teal-950">Cadastro de Lojistas</h3><p className="text-xs text-slate-600">Dados de contato, interesse de compra e seleção direta nas cotações.</p></div>
