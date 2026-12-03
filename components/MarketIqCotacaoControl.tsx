@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
+import {createPortal} from 'react-dom';
 import * as XLSX from 'xlsx';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import type {User} from '../types';
@@ -268,7 +269,7 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
    return FOLLOWUP_KINDS.filter(kind=>days>=periods[kind]&&!checks[r.id]?.[kind]&&!(kind==='entry'&&arrivedStock(r)));
  };
   const [query,setQuery]=useState(''),[buyer,setBuyer]=useState(''),[stage,setStage]=useState(''),[selected,setSelected]=useState(''),[notice,setNotice]=useState('');
- const openQuote=(r:Quotation)=>{setSelected(r.id);setDraft({...r});};
+ const openQuote=(r:Quotation)=>{setNotice('');setSelected(r.id);setDraft({...r});};
  const change=(id:string,patch:Partial<Quotation>)=>{
   if(!draft||draft.id!==id)return;
   const updated={...draft,...patch};
@@ -283,7 +284,7 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
   if(!record){setNotice('A cotação não está mais disponível. Atualize a tela.');return;}
   setQuoteBusy(true);
   try{await writeQuotation(company,draft,email,record.revision);
-   setDraft(null);setNotice('Cotação salva e compartilhada com a equipe.');}
+   setSelected('');setDraft(null);setNotice('Cotação salva e compartilhada com a equipe.');}
   catch(e){setNotice(e instanceof Error?e.message:'Erro ao salvar a cotação.');}
   finally{setQuoteBusy(false);}
  };
@@ -532,8 +533,15 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
   </div>
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
   <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{arrivedStock(r)?<span className="font-bold text-emerald-800">{newInStock(r)?'✅ Entrou no estoque':'✓ Consta no estoque'} · {arrivedStock(r)?.store||'Dealer'}</span>:statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
-  {active&&<div className="rounded-xl border-2 border-cyan-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold">Detalhes da cotação</h3><button type="button" disabled={quoteBusy||quoteStatus!=='ready'} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveDraft();}}>Salvar alterações</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelected('');setDraft(null);}}>Fechar</button></div>
-   <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
+  {active&&createPortal(<div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 p-2 sm:p-5">
+ <div role="dialog" aria-modal="true" aria-labelledby="quotation-detail-title" className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-cyan-200 bg-white text-slate-900 shadow-2xl">
+ <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
+ <div><h3 id="quotation-detail-title" className="text-lg font-bold">Detalhes da cotação</h3><p className="text-xs text-slate-600">{active.plate} · {active.model}</p></div>
+ <div className="flex items-center gap-2"><button type="button" disabled={quoteBusy} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold disabled:opacity-50" onClick={()=>{setSelected('');setDraft(null);}}>Cancelar</button><button type="button" disabled={quoteBusy||quoteStatus!=='ready'} className="rounded-lg bg-[#153f51] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{void saveDraft();}}>{quoteBusy?'Aguarde...':'Salvar alterações'}</button></div>
+ </header>
+ {notice&&<p role="status" className="shrink-0 bg-cyan-50 px-4 py-2 text-sm text-cyan-900">{notice}</p>}
+ <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+ <section className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
      <div className="flex flex-wrap items-center justify-between gap-2">
        <div><h4 className="text-sm font-black text-cyan-950">Cálculo automático · matemática da planilha</h4>
          <p className="text-xs text-cyan-900">1,8% sobre calçado + 3,65% sobre diferença · comissão 3% da margem bruta</p></div>
@@ -578,7 +586,7 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
      <p className="mt-3 text-xs font-semibold text-amber-900">Status de atenção: {attentionFor(active).length?attentionFor(active).length+' ação(ões) vencida(s)':'Sem pendência vencida'}</p>
    </section>
    <p className="mt-3 text-xs text-slate-600">Diferença bruta entre calçado e pago: <strong>{money(active.quoted-active.paid)}</strong>. Não confundir com margem líquida ou margem de repasse da planilha.</p>
-  </div>}
+  </div></div></div>,document.body)}
  </section>;
 
 }
