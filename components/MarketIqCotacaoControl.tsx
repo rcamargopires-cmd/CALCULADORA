@@ -112,7 +112,8 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
    model:[initialFavorite.brand,initialFavorite.model].filter(Boolean).join(' ').trim().slice(0,200),
    year:[initialFavorite.yearManufacture,initialFavorite.yearModel].filter(Boolean).join('/'),
    km:initialFavorite.km??0,
-   fipe:initialFavorite.fipeReference??0
+   fipe:initialFavorite.fipeReference??0,
+   company:initialFavorite.company||'',appraiser:initialFavorite.appraiser||''
   });
   setExpressText('');
   setExpressEditId('');
