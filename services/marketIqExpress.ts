@@ -5,6 +5,7 @@ export type ExpressCommercialClass='SHOWROOM'|'NORMAL'|'REPASSE';
 export type ExpressVehicleExtract={
  brand:string;model:string;yearManufacture:string;yearModel:string;km:number|null;
  plate:string;fipeReference:number|null;conditionScore:number|null;
+ company?:string;appraiser?:string;
  repairTotal:number|null;repairDetails:string[];warnings:string[];
 };
 export type ExpressSignals={
