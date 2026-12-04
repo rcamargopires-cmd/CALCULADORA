@@ -21,9 +21,39 @@ export type SharedStockHeader={
  sourceFileName:string;count:number;chunkCount:number;duplicateCount:number;
  warnings:string[];stores:string[];serviceOrderRows:number;
 };
+export type DealerQuickFamily={
+ familyKey:string;brand:string;model:string;count:number;capital:number;
+ daysTotal:number;over90:number;
+};
+export type DealerQuickIndex={
+ reportDate:string;count:number;families:DealerQuickFamily[];
+};
+/** A single small Firestore manifest read replaces loading every stock chunk
+ * for model counts, capital and average age. Never write the XLSM bytes. */
+export function makeDealerQuickIndex(snapshot:DealerStockSnapshot):DealerQuickIndex{
+ const families=new Map<string,DealerQuickFamily>();
+ for(const v of snapshot.vehicles){
+  if(v.vehicleType!=='car')continue;
+  const familyKey=String(v.familyKey||'').trim();
+  if(!familyKey)continue;
+  let row=families.get(familyKey);
+  if(!row){
+   row={familyKey,brand:v.brand,model:familyKey.split('|').slice(1).join('|'),
+    count:0,capital:0,daysTotal:0,over90:0};
+   families.set(familyKey,row);
+  }
+  row.count++;
+  row.capital+=Math.max(0,v.cost);
+  row.daysTotal+=v.days;
+  if(v.days>90)row.over90++;
+ }
+ return {reportDate:snapshot.reportDate,count:snapshot.vehicles.length,
+  families:[...families.values()].sort((a,b)=>a.familyKey.localeCompare(b.familyKey))};
+}
 export type SharedStockManifest={
  companyId:string;version:1;current:SharedStockHeader;previous:SharedStockHeader|null;
  publishedAt:string;publishedBy:string;
+ quickIndex?:DealerQuickIndex;
 };
 export type SharedStockArchive={current:DealerStockSnapshot;previous:DealerStockSnapshot|null;
  publishedAt:string;revision:string;publishedBy:string};
@@ -119,6 +149,17 @@ const fetchRevision=async(db:StockDb,company:string,header:SharedStockHeader):Pr
  if(vehicles.length!==header.count)throw Error('shared_stock_incomplete');
  return cleanDealerSharedSnapshot(toSnapshot(header,vehicles));
 };
+export async function loadDealerQuickIndex(companyId:string,db:StockDb=motyqFirestore):Promise<DealerQuickIndex|null>{
+ const company=safeCompany(companyId);
+ const manifest=await db.get(DEALER_SHARED_MANIFEST,company) as unknown as SharedStockManifest|null;
+ if(!manifest)return null;
+ if(manifest.version!==1||manifest.companyId!==company||!manifest.current)
+  throw Error('shared_stock_corrupt');
+ // Older manifests have no quick index. Null means 'not indexed', never 0 cars.
+ if(!manifest.quickIndex||manifest.quickIndex.reportDate!==manifest.current.reportDate)
+  return null;
+ return manifest.quickIndex;
+}
 export async function loadDealerShared(companyId:string,db:StockDb=motyqFirestore):Promise<SharedStockArchive|null>{
  const company=safeCompany(companyId);
  const manifest=await db.get(DEALER_SHARED_MANIFEST,company) as unknown as SharedStockManifest|null;
@@ -157,7 +198,8 @@ export async function publishDealerShared(companyId:string,input:unknown,publish
   companyId:company,version:1,current:headerFor(snapshot,company,revision),
   // Keep previous generation for comparison; never depend on a device's cache.
   previous:old?.current||null,
-  publishedAt:new Date().toISOString(),publishedBy:trim(publishedBy,140)
+  publishedAt:new Date().toISOString(),publishedBy:trim(publishedBy,140),
+  quickIndex:makeDealerQuickIndex(snapshot)
  };
  await db.patch(DEALER_SHARED_MANIFEST,company,manifest);
  return {current:snapshot,previous:old?.current?

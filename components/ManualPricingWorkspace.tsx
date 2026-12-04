@@ -1225,6 +1225,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
     Recuperando a última fotografia do estoque compartilhada da empresa...
    </section>:
    <MarketIqDealerRadarPanel
+    companyId={dealerCompanyId}
     snapshot={radarSnapshot} onSnapshotChange={updateRadarSnapshot}
     quickSearchRequest={quickStockRequest}
     xrayOpenRequest={stockXrayRequest}
