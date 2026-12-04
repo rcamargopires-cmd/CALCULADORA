@@ -1044,7 +1044,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
       <span className="mt-1 block text-xs text-cyan-100">Seu assistente de voz · laboratório individual</span></span>
      <span aria-hidden="true" className="text-xl">→</span>
     </button>:
-    <MotyqVoiceConversation snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
+    <MotyqVoiceConversation companyId={dealerCompanyId} snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
      stockReady={radarLoadedScope===captureScope&&Boolean(radarSnapshot)} onClose={()=>setVoiceConversationOpen(false)}/>}
   </section>}
   <section aria-label="Três ações principais do Motyq IQ" className="space-y-3">
