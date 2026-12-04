@@ -7,7 +7,7 @@ import type {DealerStockSnapshot} from './marketIqDealerRadar';
 export type DealerQuickFamily={familyKey:string;brand:string;model:string;count:number;capital:number;daysTotal:number;over90:number};
 export type DealerQuickIndex={reportDate:string;count:number;families:DealerQuickFamily[]};
 export type DealerQuickResult={reportDate:string;count:number;capital:number;averageDays:number;over90:number};
-const compact=(text:string)=>String(text||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
+const compact=(text:string)=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
  .toUpperCase().replace(/[^A-Z0-9]+/g,'');
 /** This lookup is only for full model family names; ambiguous/unknown models
  * are never silently reported as zero or merged into a different vehicle. */
