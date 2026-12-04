@@ -345,6 +345,7 @@ export default function MotyqVoiceConversation({snapshot,stockReady,companyId,on
     reply(metric==='capital'?'De qual modelo você quer saber o capital investido?':'Qual modelo você quer consultar no estoque?');return;
    }
    stockPendingModelRef.current=false;stockPendingMetricRef.current=null;
+   voiceStockRequestRef.current++;
    stockContextRef.current={model,year,trim,engine:requestedEngine};
    // Quick model-family counts come from the most recent published index.
    // Scoped year/version/engine and individual-car queries retain the full Dealer snapshot.
@@ -365,7 +366,7 @@ export default function MotyqVoiceConversation({snapshot,stockReady,companyId,on
     };
     if(answerQuick(quickIndexRef.current))return;
     if((!stockReady||!snapshot)&&quickPromiseRef.current){
-     const request=++voiceStockRequestRef.current;
+     const request=voiceStockRequestRef.current;
      void quickPromiseRef.current.then(index=>{
       if(!mounted.current||request!==voiceStockRequestRef.current)return;
       if(!answerQuick(index))reply('Não consegui confirmar a posição do estoque neste momento.');
