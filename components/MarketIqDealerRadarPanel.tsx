@@ -7,6 +7,7 @@ import {
  type DealerStockSnapshot,type DealerStockVehicle
 } from '../services/marketIqDealerRadar';
 import MarketIqPurchaseSummaryModal from './MarketIqPurchaseSummaryModal';
+import {getDealerQuickIndex,findDealerQuickModel,type DealerQuickResult} from '../services/marketIqDealerCloudClient';
 import MarketIqStockXRayPanel from './MarketIqStockXRayPanel';
 import {dealerModelReviewReason} from '../services/marketIqDealerModelIdentity';
 import {fetchDealerDriveWorkbook,dealerDriveFileId} from '../services/marketIqGoogleDriveStock';
@@ -21,6 +22,7 @@ const cap=(s:string)=>s.length>48?s.slice(0,48)+'…':s;
 type Filter='all'|'aging'|'noPrice'|'belowCost'|'os';
 const card='rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 type Props={
+ companyId?:string;
  snapshot?:DealerStockSnapshot|null;onSnapshotChange?:(next:DealerStockSnapshot|null)=>void;
  previousSnapshot?:DealerStockSnapshot|null;onPreviousSnapshotChange?:(next:DealerStockSnapshot|null)=>void;
  localArchiveState?:'loading'|'empty'|'restored'|'saving'|'saved'|'error';
@@ -65,6 +67,23 @@ export default function MarketIqDealerRadarPanel(props:Props){
  const [driveLink,setDriveLink]=useState('');
  const [driveMessage,setDriveMessage]=useState('');
  const [search,setSearch]=useState('');
+ const [quickTerm,setQuickTerm]=useState('');
+ const [quickLoading,setQuickLoading]=useState(false);
+ const [quickResult,setQuickResult]=useState<DealerQuickResult|null>(null);
+ const [quickMessage,setQuickMessage]=useState('');
+ const quickSearch=async()=>{
+  if(!props.companyId||!quickTerm.trim())return;
+  setQuickLoading(true);setQuickMessage('');setQuickResult(null);
+  try{
+   const index=await getDealerQuickIndex(props.companyId);
+   if(!index){setQuickMessage('Índice rápido ainda não disponível. Publique o estoque atualizado para ativá-lo.');return;}
+   const result=findDealerQuickModel(index,quickTerm);
+   if(!result){setQuickMessage('Modelo não identificado no índice. Use o filtro detalhado para pesquisar versões e nomes abreviados.');return;}
+   setQuickResult(result);
+  }catch{setQuickMessage('Não consegui confirmar o estoque compartilhado agora.');}
+  finally{setQuickLoading(false);}
+ };
+
  const [store,setStore]=useState('all');
  const [type,setType]=useState<'all'|'car'|'motorcycle'>('all');
  const [filter,setFilter]=useState<Filter>('all');
@@ -268,6 +287,18 @@ export default function MarketIqDealerRadarPanel(props:Props){
     <p className="mt-2 leading-5 text-cyan-100">Uma importação autorizada publica a fotografia tratada para os usuários da mesma empresa. O arquivo XLSM original não é enviado. Nenhuma macro é executada. O navegador mantém um cache offline; «Limpar dados locais» não exclui o estoque compartilhado. A base não é uma consulta em tempo real ao Dealer.</p>
    </details>
   </section>
+  {props.companyId&&<section aria-label="Consulta rápida de estoque" className="rounded-2xl border border-cyan-200 bg-white p-4 shadow-sm">
+   <h3 className="font-black text-slate-900">Consulta rápida de estoque ⚡</h3>
+   <p className="mt-1 text-xs text-slate-600">Quantidade, capital e média de dias diretamente do índice publicado, sem abrir o Excel.</p>
+   <form className="mt-3 flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void quickSearch();}}>
+    <input aria-label="Modelo para consulta rápida" value={quickTerm} onChange={event=>setQuickTerm(event.target.value)}
+     placeholder="Ex.: Toro, Creta, Renegade" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-950"/>
+    <button type="submit" disabled={!quickTerm.trim()||quickLoading}
+     className="rounded-xl bg-cyan-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{quickLoading?'Consultando…':'Consultar'}</button>
+   </form>
+   {quickResult&&<p role="status" className="mt-3 text-sm text-slate-900"><strong>{quickResult.count} veículos</strong> · Capital: {brl(quickResult.capital)} · Média: {quickResult.averageDays} dias · Acima de 90 dias: {quickResult.over90}. <span className="text-slate-500">Base: {date(quickResult.reportDate)}.</span></p>}
+   {quickMessage&&<p role="status" className="mt-2 text-sm text-slate-700">{quickMessage}</p>}
+  </section>}
   {props.onRefreshShared&&<div role="status" className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm font-semibold text-cyan-950">
    {props.cloudState==='shared'?
     'Estoque compartilhado da empresa atualizado'+(props.cloudPublishedAt?' em '+new Date(props.cloudPublishedAt).toLocaleString('pt-BR'):'')+'.':
