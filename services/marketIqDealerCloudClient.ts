@@ -4,6 +4,24 @@
  */
 import {auth} from '../firebase';
 import type {DealerStockSnapshot} from './marketIqDealerRadar';
+export type DealerQuickFamily={familyKey:string;brand:string;model:string;count:number;capital:number;daysTotal:number;over90:number};
+export type DealerQuickIndex={reportDate:string;count:number;families:DealerQuickFamily[]};
+export type DealerQuickResult={reportDate:string;count:number;capital:number;averageDays:number;over90:number};
+const compact=(text:string)=>String(text||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
+ .toUpperCase().replace(/[^A-Z0-9]+/g,'');
+/** This lookup is only for full model family names; ambiguous/unknown models
+ * are never silently reported as zero or merged into a different vehicle. */
+export function findDealerQuickModel(index:DealerQuickIndex|null,model:string):DealerQuickResult|null{
+ if(!index||!model.trim())return null;
+ const key=compact(model);
+ const families=index.families.filter(family=>compact(family.model)===key);
+ if(!families.length)return null;
+ const count=families.reduce((total,family)=>total+family.count,0);
+ return {reportDate:index.reportDate,count,
+  capital:families.reduce((total,family)=>total+family.capital,0),
+  averageDays:count?Math.round(families.reduce((total,family)=>total+family.daysTotal,0)/count):0,
+  over90:families.reduce((total,family)=>total+family.over90,0)};
+}
 export type DealerCloudArchive={
  current:DealerStockSnapshot;previous:DealerStockSnapshot|null;
  publishedAt:string;revision:string;publishedBy:string;
@@ -46,4 +64,20 @@ export async function publishDealerCloudArchive(
  companyId:string,snapshot:DealerStockSnapshot
 ):Promise<{revision:string;publishedAt:string;count:number;reportDate:string}>{
  return request(companyId,'POST',snapshot);
+}
+
+/** One authorized Firestore manifest read instead of 10s of chunk reads.
+ * Null indicates the latest published stock has not yet been indexed. */
+export async function getDealerQuickIndex(companyId:string):Promise<DealerQuickIndex|null>{
+ await auth.authStateReady();
+ const user=auth.currentUser;
+ if(!user)throw Error('Entre na sua conta para consultar o estoque Dealer.');
+ const token=await user.getIdToken();
+ const response=await fetch(URL+'&view=quick&companyId='+encodeURIComponent(companyId),{
+  method:'GET',cache:'no-store',signal:AbortSignal.timeout(10000),
+  headers:{Authorization:'Bearer '+token}
+ });
+ const payload=await response.json().catch(()=>({}));
+ if(!response.ok)throw Object.assign(new Error(message(String(payload?.error||''))),{status:response.status});
+ return payload.quick||null;
 }
