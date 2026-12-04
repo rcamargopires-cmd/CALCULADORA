@@ -350,13 +350,13 @@ export default function MotyqVoiceConversation({snapshot,stockReady,companyId,on
    // Quick model-family counts come from the most recent published index.
    // Scoped year/version/engine and individual-car queries retain the full Dealer snapshot.
    const quickEligible=Boolean(model)&&!all&&year===null&&!trim&&!requestedEngine&&
-    !/\\b(?:mais antigo|mais tempo|listar|lista|mostra os|quais sao)\\b/.test(words);
+    !/\b(?:mais antigo|mais tempo|listar|lista|mostra os|quais sao)\b/.test(words);
    if(quickEligible){
     const answerQuick=(index:DealerQuickIndex|null):boolean=>{
      if(!index||(snapshot?.reportDate&&index.reportDate<snapshot.reportDate))return false;
      const result=findDealerQuickModel(index,model);
      if(!result)return false;
-     if(/\\b(?:analis|diagnostic|risco|dinheiro parado)\\b/.test(words))
+     if(/\b(?:analis|diagnostic|risco|dinheiro parado)\b/.test(words))
       reply('Análise de '+result.count+' '+model+': capital de '+brl(result.capital)+', média de '+result.averageDays+' dias e '+result.over90+' acima de 90 dias.');
      else if(/parad|mais de 90|noventa dias/.test(words))
       reply('Dos '+result.count+' '+model+' em estoque, '+result.over90+' estão há mais de 90 dias.');
