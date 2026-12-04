@@ -12,6 +12,7 @@ import {getDealerCloudArchive} from '../services/marketIqDealerCloudClient';
 import type {DealerStockSnapshot} from '../services/marketIqDealerRadar';
 import {indexStockByPlate,normalizedPlate,isOpenQuotation} from '../services/quotationStockMatching';
 import {parseExpressAutoAvaliar} from '../services/quotationExpressCapture';
+import MarketIqCotacaoMesaSimples from './MarketIqCotacaoMesaSimples';
 import {getAutoAvaliarCotacaoBookmarklet} from '../services/marketIqAutoAvaliarFavorite';
 import type {ExpressVehicleExtract} from '../services/marketIqExpress';
 
@@ -84,6 +85,13 @@ const parse=(buffer:ArrayBuffer):Quotation[]=>{
 };
 export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user:User;initialFavorite?:ExpressVehicleExtract|null}){
  const key='motyq:cotacao-control:v1:'+companyIdForUser(user)+':'+String(user.email||'').toLowerCase();
+ const [mode,setMode]=useState<'mesa'|'gestao'>(()=>{
+  try{return localStorage.getItem(key+':mode')==='gestao'?'gestao':'mesa';}catch{return 'mesa';}
+ });
+ const switchMode=(next:'mesa'|'gestao')=>{
+  setMode(next);
+  try{localStorage.setItem(key+':mode',next);}catch{/* Storage unavailable */}
+ };
  const [localBackup]=useState<Quotation[]>(()=>{
    try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}
  });
@@ -376,11 +384,16 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
   const blob=new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='motyq-controle-cotacoes.csv';a.click();URL.revokeObjectURL(url);
  };
+ if(mode==='mesa')return <MarketIqCotacaoMesaSimples
+  company={company} email={email} rows={items} buyers={buyers}
+  ready={quoteStatus==='ready'} error={quoteError}
+  initialFavorite={initialFavorite} onOpenManagement={()=>switchMode('gestao')}/>;
  return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-sm" aria-label="Controle histórico de cotações">
   <div className="flex flex-wrap items-center justify-between gap-3">
    <div><h2 className="text-xl font-black text-slate-950">Controle de cotações e repasses</h2>
     <p className="mt-1 text-xs text-slate-600">Histórico da mesa, lojistas, faturamento e margens importadas.</p></div>
    <div className="flex flex-wrap gap-2">
+    <button type="button" className="rounded-lg border-2 border-cyan-700 bg-cyan-50 px-3 py-2 text-xs font-extrabold text-cyan-950" onClick={()=>switchMode('mesa')}>← Voltar à Mesa Simples</button>
     <label style={{backgroundColor:'#153f51',color:'#ffffff'}} className={'rounded-lg px-4 py-2 text-xs font-bold '+(quoteBusy||quoteStatus!=='ready'?'cursor-not-allowed opacity-50':'cursor-pointer')}>Importar Excel<input disabled={quoteBusy||quoteStatus!=='ready'} type="file" accept=".xlsx,.xls" className="sr-only" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
     <button type="button" className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900" onClick={()=>setDirectoryOpen(v=>!v)} aria-expanded={directoryOpen}>Cadastro de Lojistas ({directory.length})</button>
     <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" onClick={csv}>Exportar CSV</button>
