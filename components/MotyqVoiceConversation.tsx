@@ -3,11 +3,12 @@ import {auth} from '../firebase';
 import {Mic,MicOff,Volume2,VolumeX,X} from 'lucide-react';
 import MarketIqVoiceHologram from './MarketIqVoiceHologram';
 import {dealerRadarTextMatches,type DealerStockSnapshot} from '../services/marketIqDealerRadar';
+import {getDealerQuickIndex,findDealerQuickModel,type DealerQuickIndex} from '../services/marketIqDealerCloudClient';
 import {mobileQuickIntent,mobileYearOptions,type MobileFipeOption} from '../services/marketIqMobileFlow';
 
 type ChatTurn={speaker:'user'|'motyq';message:string};
 type PricingDraft={vehicle:string;reference:number|null;preparation:number|null;awaiting?:'details'|'version'|'reference'|'preparation'|'done'};
-type Props={snapshot:DealerStockSnapshot|null;stockReady:boolean;onClose:()=>void};
+type Props={snapshot:DealerStockSnapshot|null;stockReady:boolean;companyId:string;onClose:()=>void};
 const brl=(n:number)=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const normalize=(value:string)=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const parseMoney=(value:string):number|null=>{
@@ -64,7 +65,7 @@ const modelFrom=(raw:string)=>{
  const known=['spin','c4 cactus','cactus','creta','renegade','t-cross','tcross','virtus','onix','hb20','compass','tracker','corolla','polo','nivus','kicks','pulse','argo','mobi','toro','fastback'];
  return known.find(name=>message.includes(name))||null;
 };
-export default function MotyqVoiceConversation({snapshot,stockReady,onClose}:Props){
+export default function MotyqVoiceConversation({snapshot,stockReady,companyId,onClose}:Props){
  const [turns,setTurns]=useState<ChatTurn[]>([]);
  const [listen,setListen]=useState(false);
  const [wakeEnabled,setWakeEnabled]=useState(false);
@@ -82,6 +83,18 @@ export default function MotyqVoiceConversation({snapshot,stockReady,onClose}:Pro
  const fipePendingRef=useRef('');
  const lastAnswerRef=useRef('');
  const repeatedAnswerRef=useRef(0);
+ const quickIndexRef=useRef<DealerQuickIndex|null>(null);
+ const quickPromiseRef=useRef<Promise<DealerQuickIndex|null>|null>(null);
+ const voiceStockRequestRef=useRef(0);
+ useEffect(()=>{
+  let alive=true;
+  quickIndexRef.current=null;
+  // One authorized company manifest read, never XLSM/chunk downloads.
+  const promise=getDealerQuickIndex(companyId).catch(()=>null);
+  quickPromiseRef.current=promise;
+  void promise.then(index=>{if(alive)quickIndexRef.current=index;});
+  return()=>{alive=false;quickPromiseRef.current=null;voiceStockRequestRef.current++;};
+ },[companyId]);
  const stockPendingModelRef=useRef(false);
  const stockContextRef=useRef<{model:string;year:number|null;trim:string|null;engine:string|null}|null>(null);
  const fipeContextRef=useRef<{model:string;year:number|null;trim:string|null;engine:string|null}|null>(null);
@@ -332,7 +345,35 @@ export default function MotyqVoiceConversation({snapshot,stockReady,onClose}:Pro
     reply(metric==='capital'?'De qual modelo você quer saber o capital investido?':'Qual modelo você quer consultar no estoque?');return;
    }
    stockPendingModelRef.current=false;stockPendingMetricRef.current=null;
+   voiceStockRequestRef.current++;
    stockContextRef.current={model,year,trim,engine:requestedEngine};
+   // Quick model-family counts come from the most recent published index.
+   // Scoped year/version/engine and individual-car queries retain the full Dealer snapshot.
+   const quickEligible=Boolean(model)&&!all&&year===null&&!trim&&!requestedEngine&&
+    !/\b(?:mais antigo|mais tempo|listar|lista|mostra os|quais sao)\b/.test(words);
+   if(quickEligible){
+    const answerQuick=(index:DealerQuickIndex|null):boolean=>{
+     if(!index||(snapshot?.reportDate&&index.reportDate<snapshot.reportDate))return false;
+     const result=findDealerQuickModel(index,model);
+     if(!result)return false;
+     if(/\b(?:analis|diagnostic|risco|dinheiro parado)\b/.test(words))
+      reply('Análise de '+result.count+' '+model+': capital de '+brl(result.capital)+', média de '+result.averageDays+' dias e '+result.over90+' acima de 90 dias.');
+     else if(/parad|mais de 90|noventa dias/.test(words))
+      reply('Dos '+result.count+' '+model+' em estoque, '+result.over90+' estão há mais de 90 dias.');
+     else if(metric==='capital')reply('O capital registrado em '+result.count+' '+model+' é '+brl(result.capital)+'.');
+     else reply('Temos '+result.count+' '+model+' em estoque. Média de '+result.averageDays+' dias; '+result.over90+' acima de 90 dias.');
+     return true;
+    };
+    if(answerQuick(quickIndexRef.current))return;
+    if((!stockReady||!snapshot)&&quickPromiseRef.current){
+     const request=voiceStockRequestRef.current;
+     void quickPromiseRef.current.then(index=>{
+      if(!mounted.current||request!==voiceStockRequestRef.current)return;
+      if(!answerQuick(index))reply('Não consegui confirmar a posição do estoque neste momento.');
+     });
+     return;
+    }
+   }
    if(!stockReady||!snapshot){reply('O estoque Dealer ainda não está carregado.');return;}
    const vehicles=snapshot.vehicles.filter(v=>v.vehicleType==='car'&&
     (all||dealerRadarTextMatches(v,model))&&(year===null||dealerModelYear(v.year)===year));

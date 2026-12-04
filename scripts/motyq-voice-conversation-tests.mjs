@@ -11,6 +11,13 @@ for(const [name,source] of [['voice',component],['workspace',workspace]]){
 assert.ok(workspace.includes("const voiceOwner=String(user.email||'').trim().toLowerCase()==='reinaldo.ribas@abraoreze.com.br'"),'voice pilot gated to user');
 assert.ok(workspace.includes("voiceOwner&&<section"),'only owner can open voice');
 assert.ok(workspace.includes('snapshot={radarLoadedScope===captureScope?radarSnapshot:null}'),'must not cross dealer account scope');
+assert.ok(workspace.includes('companyId={dealerCompanyId}'),'Voice must use company-scoped Dealer quick queries');
+assert.ok(component.includes('getDealerQuickIndex(companyId)'),'Voice must preload authorized model summaries');
+assert.ok(component.includes('findDealerQuickModel(index,model)'),'Voice uses model-family index, not workbook download');
+assert.ok(component.includes('!all&&year===null&&!trim&&!requestedEngine'),'Precise model-year/trim/engine keeps full Dealer route');
+assert.ok(component.includes('voiceStockRequestRef.current++'),'Late stock answers are invalidated on new requests');
+assert.ok(component.includes('Não consegui confirmar a posição do estoque neste momento.'),'Missing quick index never becomes zero stock');
+
 assert.ok(component.includes('dealerRadarTextMatches(v,model)'),'stock queries use real Dealer matcher');
 assert.ok(component.includes('const spokenYear=Number(words.match'),'explicit model year is parsed');
 assert.ok(component.includes('dealerModelYear(v.year)===year'),'filter uses Dealer model year');
