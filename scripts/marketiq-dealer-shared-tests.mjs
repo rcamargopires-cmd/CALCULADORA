@@ -61,6 +61,20 @@ assert.equal(await m.loadDealerShared('empresa-1',db),null);
 const published=await m.publishDealerShared('empresa-1',make('ABC1D23'),'gestor@example.invalid',db);
 assert.equal(published.current.vehicles[0].plate,'ABC1D23');
 assert.equal(calls.at(-1).collection,m.DEALER_SHARED_MANIFEST,'Manifest is committed last');
+const index=await m.loadDealerQuickIndex('empresa-1',db);
+assert.equal(index.count,1,'Index tracks published stock count');
+assert.equal(index.families.length,1,'Family rollup uses the Dealer normalized identity');
+assert.equal(index.families[0].count,1);
+assert.equal(index.families[0].capital,94000);
+assert.equal(index.families[0].daysTotal,37);
+assert.equal(index.families[0].over90,0);
+assert.equal(index.families[0].model,'T CROSS');
+assert.equal(await m.loadDealerQuickIndex('empresa-2',db),null);
+const oldManifest=docs.get(m.DEALER_SHARED_MANIFEST+'|empresa-1');
+docs.set(m.DEALER_SHARED_MANIFEST+'|empresa-1',{...oldManifest,quickIndex:undefined});
+assert.equal(await m.loadDealerQuickIndex('empresa-1',db),null,'Legacy manifest cannot be treated as empty stock');
+docs.set(m.DEALER_SHARED_MANIFEST+'|empresa-1',oldManifest);
+
 assert.equal((await m.loadDealerShared('empresa-1',db)).current.vehicles[0].plate,'ABC1D23');
 assert.equal(await m.loadDealerShared('empresa-2',db),null,'Company scope is isolated');
 const many=make('ABC1D23');
@@ -137,3 +151,7 @@ assert.ok(panel.includes('const loaded=await importFile(file,true)'),'Drive impo
 assert.ok(panel.includes('if(!localOnly&&props.onPublishSnapshot)'),'No new bank publish from Drive import');
 console.log('Motyq IQ Google Drive opt-in: user-scoped OAuth, read-only, file size, local import and no raw data sharing passed.');
 console.log('Motyq IQ Dealer cloud: company isolation, verified roles, atomic manifests, chunks, old-report guard, failed-upload fallback and shared UI verified.');
+
+assert.ok(endpoint.includes("loadDealerQuickIndex(company)"),'Fast path skips full chunk loading');
+assert.ok(client.includes('getDealerQuickIndex(companyId:string)'),'Client exposes authorized quick inventory lookup');
+assert.ok(client.includes('findDealerQuickModel(index:DealerQuickIndex|null,model:string)'),'Model filter is explicit');
