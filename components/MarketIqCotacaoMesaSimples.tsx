@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import type {QuotationRecord,SharedQuotation} from '../services/quotationWorkspaceCloud';
-import {writeQuotation} from '../services/quotationWorkspaceCloud';
+import {archiveBlankQuotation,isBlankQuotation,writeQuotation} from '../services/quotationWorkspaceCloud';
 import {isOpenQuotation,normalizedPlate} from '../services/quotationStockMatching';
 import type {ExpressVehicleExtract} from '../services/marketIqExpress';
 import {parseExpressAutoAvaliar} from '../services/quotationExpressCapture';
@@ -57,6 +57,8 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
  const [more,setMore]=useState(false);
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
+ const [cleanupProgress,setCleanupProgress]=useState('');
+ const blankRows=useMemo(()=>rows.filter(isBlankQuotation),[rows]);
  const active=useMemo(()=>rows.find(r=>r.id===draft?.id),[rows,draft?.id]);
  const calc=draft?quotationSimpleMath(draft):null;
  const counts=useMemo(()=>({
@@ -133,6 +135,31 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
   }catch(e){setNotice(e instanceof Error?e.message:'Não foi possível salvar. Os campos foram preservados.');}
   finally{setBusy(false);}
  };
+ const deleteEmpty=async(r:QuotationRecord)=>{
+  if(!ready||busy||!isBlankQuotation(r))return;
+  if(!window.confirm('Excluir esta linha vazia de '+fmtDate(r.date)+'? Ela sairá da lista de cotações, mas o registro continuará preservado no histórico técnico.'))return;
+  setBusy(true);setNotice('');
+  try{
+   await archiveBlankQuotation(company,r,email);
+   if(draft?.id===r.id)setDraft(null);
+   setNotice('Registro vazio excluído da lista. Nenhuma cotação preenchida foi alterada.');
+  }catch(e){setNotice(e instanceof Error?e.message:'Não foi possível excluir. Atualize a lista e tente novamente.');}
+  finally{setBusy(false);}
+ };
+ const deleteAllEmpty=async()=>{
+  if(!ready||busy||!blankRows.length)return;
+  if(!window.confirm('Excluir '+blankRows.length+' linha(s) sem placa, veículo e valores, inclusive fora do filtro atual? Registros preenchidos não serão afetados. Esta ação apenas arquiva as linhas vazias.'))return;
+  setBusy(true);setNotice('');
+  let done=0,failed=0;
+  for(const r of blankRows){
+   try{await archiveBlankQuotation(company,r,email);done++;}
+   catch{failed++;}
+   setCleanupProgress((done+failed)+' de '+blankRows.length+' verificadas');
+  }
+  if(draft&&blankRows.some(r=>r.id===draft.id))setDraft(null);
+  setNotice(done+' linha(s) vazia(s) excluída(s) da lista.'+(failed?' '+failed+' não foram alteradas. Atualize a página e confira.':''));
+  setCleanupProgress('');setBusy(false);
+ };
  const filters:Array<{key:Filter;label:string;count:number}>=[
   {key:'pending',label:'Pendentes',count:counts.pending},
   {key:'requote',label:'Calçar novamente',count:counts.requote},
@@ -147,12 +174,14 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
     <p className="text-sm text-slate-600">Uma linha por veículo. Preencha, salve e siga.</p></div>
    <div className="flex flex-wrap gap-2">
     <button type="button" onClick={startNew} disabled={!ready||busy} className="rounded-lg bg-cyan-800 px-4 py-2.5 text-sm font-extrabold text-white disabled:opacity-50">+ Nova cotação</button>
+    {blankRows.length>0&&<button type="button" onClick={()=>{void deleteAllEmpty();}} disabled={!ready||busy} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-sm font-bold text-rose-900 disabled:opacity-50">Limpar {blankRows.length} registro(s) vazio(s)</button>}
     <button type="button" onClick={onOpenManagement} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">Gestão e relatórios</button>
    </div>
   </header>
   <p role="status" className={'rounded-lg px-3 py-2 text-sm font-semibold '+(ready?'bg-emerald-50 text-emerald-950':'bg-amber-50 text-amber-950')}>
    {ready?'Carteira compartilhada · '+rows.length+' cotações':error||'Conectando à carteira compartilhada...'}
   </p>
+  {cleanupProgress&&<p role="status" className="rounded-lg bg-amber-50 p-2 text-sm font-bold text-amber-950">{cleanupProgress}</p>}
   {notice&&<p role="status" className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-950">{notice}</p>}
   {draft&&<section id="motyq-mesa-simple-entry" aria-label={active?'Editar cotação':'Nova cotação'} className="space-y-3 rounded-xl border-2 border-cyan-700 bg-cyan-50 p-3 sm:p-4">
    <div className="flex flex-wrap items-center justify-between gap-2">
@@ -228,12 +257,16 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
      <td className="whitespace-nowrap px-3 py-2">
       {quotationSimpleNeedsRequote(r)?<span className="rounded bg-amber-100 px-2 py-1 font-bold text-amber-950">Calçar novamente</span>:<span className={quotationSimpleStatus(r)==='Faturado'?'font-bold text-emerald-800':'text-slate-700'}>{quotationSimpleStatus(r)}</span>}
      </td>
-     <td className="px-3 py-2"><button type="button" onClick={()=>startEdit(r)} disabled={busy}
-      className="rounded-lg border border-cyan-700 px-3 py-1.5 font-extrabold text-cyan-900 disabled:opacity-50">Editar</button></td>
+     <td className="px-3 py-2"><div className="flex items-center gap-2">
+      <button type="button" onClick={()=>startEdit(r)} disabled={busy}
+       className="rounded-lg border border-cyan-700 px-3 py-1.5 font-extrabold text-cyan-900 disabled:opacity-50">Editar</button>
+      {isBlankQuotation(r)&&<button type="button" aria-label={'Excluir registro vazio de '+fmtDate(r.date)} onClick={()=>{void deleteEmpty(r);}} disabled={busy||!ready}
+       className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 font-extrabold text-rose-800 disabled:opacity-50">Excluir</button>}
+     </div></td>
     </tr>)}</tbody>
    </table>
    {!filtered.length&&<p className="px-4 py-8 text-center text-sm text-slate-600">Nenhuma cotação neste filtro. Use “Todas” ou faça uma nova cotação.</p>}
   </div>
-  <p className="text-xs text-slate-500">A regra de “Calçar novamente” segue os 10 dias da planilha. Relatórios, cadastros, importação de Excel e acompanhamentos avançados ficam em Gestão e relatórios. Nenhum registro é apagado ao trocar de visão.</p>
+  <p className="text-xs text-slate-500">A regra de “Calçar novamente” segue os 10 dias da planilha. Relatórios, cadastros, importação de Excel e acompanhamentos avançados ficam em Gestão e relatórios. Nenhum registro é apagado ao trocar de visão. Exclusão de linhas vazias arquiva a informação e não elimina o histórico técnico.</p>
  </section>;
 }

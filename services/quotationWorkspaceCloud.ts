@@ -27,10 +27,28 @@ const normalize=(r:SharedQuotation):SharedQuotation=>({
  repasseMargin:Number(r.repasseMargin||0),rate:Number(r.rate||0),commission:Number(r.commission||0),
  invoicedAt:String(r.invoicedAt||''),invoiced:String(r.invoiced||'')
 });
+/** Only clearly empty drafts can be hidden from day-to-day operations.
+ * We keep documents (and revision history) because Firestore intentionally denies deletes.
+ * Buyer/appraiser text alone may be present on accidental placeholder rows. */
+export const isBlankQuotation=(r:SharedQuotation):boolean=>
+ !String(r.plate||'').trim()&&!String(r.model||'').trim()&&!String(r.year||'').trim()&&
+ !String(r.delivery||'').trim()&&!String(r.invoicedAt||'').trim()&&!String(r.invoiced||'').trim()&&
+ ['','Pendente'].includes(String(r.status||'').trim())&&
+ [r.km,r.paid,r.quoted,r.fipe,r.tax,r.gross,r.repasseMargin,r.rate,r.commission]
+  .every(n=>Number(n||0)===0);
+
+export const quotationArchived=(r:SharedQuotation)=>String(r.status||'').trim()==='Excluído';
+
+/** Concurrency-safe archive, not a physical delete. No actual business quotations may be archived
+ * by the quick cleanup action. Existing Firestore write permission and revision guard apply. */
+export async function archiveBlankQuotation(company:string,row:QuotationRecord,email:string){
+ if(!isBlankQuotation(row))throw Error('Somente registros vazios, sem placa, veículo ou valores, podem ser excluídos aqui.');
+ await writeQuotation(company,{...row,status:'Excluído'},email,row.revision);
+}
 export function listenQuotations(company:string,received:(rows:QuotationRecord[])=>void,failed:(err:Error)=>void){
  return onSnapshot(collectionFor(company),snap=>received(snap.docs.map(d=>{
   const raw=d.data();return {...normalize(raw as SharedQuotation),id:d.id,revision:Number(raw.revision||0),checks:(raw.checks||{}) as QuotationTasks};
- })),failed);
+ }).filter(r=>!quotationArchived(r))),failed);
 }
 export async function writeQuotation(company:string,raw:SharedQuotation,email:string,revision?:number,checks?:QuotationTasks){
  const r=normalize(raw);
