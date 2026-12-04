@@ -24,7 +24,7 @@ export function indexStockByPlate(snapshot:DealerStockSnapshot|null|undefined){
 export const isOpenQuotation=(r:SharedQuotation)=>
  String(r.invoiced||'').trim().toUpperCase()!=='SIM'&&
  !/NÃO|NAO/.test(String(r.invoiced||'').toUpperCase())&&
- !['Faturado','Não convertido'].includes(String(r.status||''));
+ !['Faturado','Não convertido','Excluído'].includes(String(r.status||''));
 export function matchOpenQuotations(rows:SharedQuotation[],current:DealerStockSnapshot|null,previous?:DealerStockSnapshot|null){
  const indexed=indexStockByPlate(current),previousPlates=indexStockByPlate(previous);
  const byPlate=new Map<string,{vehicle:StockQuotationMatch;newlyEntered:boolean;count:number}>();
