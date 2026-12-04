@@ -6,7 +6,7 @@
  */
 import {motyqFirestore} from '../server/motyqFirestore.js';
 import {safeCompany,canReadDealerStock,canPublishDealerStock,
- loadDealerShared,publishDealerShared} from '../server/motyqDealerShared.js';
+ loadDealerShared,loadDealerQuickIndex,publishDealerShared} from '../server/motyqDealerShared.js';
 
 const fail=(res:any,status:number,error:string)=>res.status(status).json({error});
 
@@ -25,6 +25,10 @@ export default async function motyqDealerSharedGateway(req:any,res:any,actor:any
   const ownCompany=safeCompany(actor.companyId||'abrao-reze');
   const company=safeCompany(asked||ownCompany);
   if(actor.role!=='admin'&&company!==ownCompany)return fail(res,403,'company_scope_forbidden');
+  if(req.method==='GET'&&String(req.query?.view||'')==='quick'){
+   const index=await loadDealerQuickIndex(company);
+   return res.status(200).json({quick:index});
+  }
   if(req.method==='GET'){
    const result=await loadDealerShared(company);
    return res.status(200).json({shared:result});
