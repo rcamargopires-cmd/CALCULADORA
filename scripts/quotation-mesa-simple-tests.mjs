@@ -47,6 +47,29 @@ assert.equal(m.quotationSimpleNeedsRequote({...sample,date,invoiced:'SIM'}),fals
 const recent=new Date();recent.setDate(recent.getDate()-2);
 const recentDate=[recent.getFullYear(),String(recent.getMonth()+1).padStart(2,'0'),String(recent.getDate()).padStart(2,'0')].join('-');
 assert.equal(m.quotationSimpleNeedsRequote({...sample,date:recentDate}),false,'Recent quote stays in time');
+assert.equal(m.quotationDateMatches('2026-12-05','',''),true,'All dates by default');
+assert.equal(m.quotationDateMatches('','', ''),true,'Unspecified date is visible when no date filter applies');
+assert.equal(m.quotationDateMatches('2026-12-01','2026-12-01','2026-12-01'),true,'Both endpoints included');
+assert.equal(m.quotationDateMatches('2026-12-02','2026-12-01','2026-12-01'),false,'Exact date excludes other days');
+assert.equal(m.quotationDateMatches('2026-11-30','2026-12-01',''),false,'Open ended starting bound');
+assert.equal(m.quotationDateMatches('2026-12-31','','2026-12-30'),false,'Open ended ending bound');
+assert.equal(m.quotationDateMatches('2026-12-05','2026-12-06','2026-12-01'),false,'Reversed date range returns no rows');
+assert.equal(m.quotationDateMatches('2026-02-30','2026-01-01','2026-12-31'),false,'Invalid legacy dates never match a filtered range');
+assert.equal(m.quotationDateMatches('05/12/2026','2026-12-01','2026-12-31'),false,'Ambiguous unnormalized dates are not silently included');
+assert.deepEqual({...m.quotationDatePreset('all','2026-12-05')},{from:'',to:''});
+assert.deepEqual({...m.quotationDatePreset('today','2026-12-05')},{from:'2026-12-05',to:'2026-12-05'});
+assert.deepEqual({...m.quotationDatePreset('7days','2026-12-05')},{from:'2026-11-29',to:'2026-12-05'});
+assert.deepEqual({...m.quotationDatePreset('30days','2026-12-05')},{from:'2026-11-06',to:'2026-12-05'});
+assert.deepEqual({...m.quotationDatePreset('month','2026-12-05')},{from:'2026-12-01',to:'2026-12-31'});
+assert.deepEqual({...m.quotationDatePreset('7days','2027-01-02')},{from:'2026-12-27',to:'2027-01-02'},'Cross-year preset is correct');
+assert.deepEqual({...m.quotationDatePreset('month','2028-02-18')},{from:'2028-02-01',to:'2028-02-29'},'Leap year month includes Feb 29');
+assert.ok(view.includes('dateFilteredRows.filter(r=>quotationSimpleStatus(r)'), 'Status counters respect selected date and search');
+assert.ok(view.includes('quotationDateMatches(r.date,dateFrom,dateTo)'), 'List and counters use the same date predicate');
+assert.ok(view.includes("setDatePreset('custom');setDateFrom(e.target.value)"),'Initial date can be set manually');
+assert.ok(view.includes("setDatePreset('custom');setDateTo(e.target.value)"),'Final date can be set manually');
+assert.ok(view.includes("onClick={()=>applyDatePreset('all')}"),'Date range can be cleared without affecting records');
+assert.ok(view.includes("dateRangeInvalid&&<p role=\"alert\""), 'Inverted ranges display a clear error');
+
 
 const workspaceCloud=readFileSync('services/quotationWorkspaceCloud.ts','utf8');
 const plateMatching=readFileSync('services/quotationStockMatching.ts','utf8');
