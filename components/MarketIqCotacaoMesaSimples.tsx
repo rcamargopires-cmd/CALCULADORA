@@ -6,14 +6,33 @@ import type {ExpressVehicleExtract} from '../services/marketIqExpress';
 import {parseExpressAutoAvaliar} from '../services/quotationExpressCapture';
 
 type Filter='pending'|'requote'|'invoiced'|'lost'|'all';
+type DatePreset='all'|'today'|'7days'|'30days'|'month'|'custom';
 type Props={
  company:string;email:string;rows:QuotationRecord[];buyers:string[];
  ready:boolean;error?:string;initialFavorite?:ExpressVehicleExtract|null;
  onOpenManagement:()=>void;
 };
-const localDay=()=>{
- const d=new Date();
- return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const localDay=(d=new Date())=>
+ [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+/** Calendar date filtering (no UTC conversion of the local day).
+ * An unset range keeps historic undated rows visible; a selected range
+ * excludes dates we cannot verify. Both endpoints are inclusive. */
+export const quotationDateMatches=(raw:string,from:string,to:string):boolean=>{
+ if(!from&&!to)return true;
+ if(from&&to&&from>to)return false;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(raw))return false;
+ const [y,m,d]=raw.split('-').map(Number);
+ const check=new Date(Date.UTC(y,m-1,d));
+ if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d)return false;
+ return (!from||raw>=from)&&(!to||raw<=to);
+};
+export const quotationDatePreset=(preset:DatePreset,today=localDay()):{from:string;to:string}=>{
+ if(preset==='all'||preset==='custom')return {from:'',to:''};
+ if(preset==='today')return {from:today,to:today};
+ const [year,month,day]=today.split('-').map(Number);
+ if(preset==='month')return {from:localDay(new Date(year,month-1,1)),to:localDay(new Date(year,month,0))};
+ const offset=preset==='7days'?6:29;
+ return {from:localDay(new Date(year,month-1,day-offset)),to:today};
 };
 const money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}).format(n);
 const daysSince=(iso:string)=>{
@@ -51,6 +70,14 @@ const norm=(text:string)=>String(text||'').normalize('NFD').replace(/[\u0300-\u0
 export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,ready,error,initialFavorite,onOpenManagement}:Props){
  const [filter,setFilter]=useState<Filter>('pending');
  const [query,setQuery]=useState('');
+ const [datePreset,setDatePreset]=useState<DatePreset>('all');
+ const [dateFrom,setDateFrom]=useState('');
+ const [dateTo,setDateTo]=useState('');
+ const applyDatePreset=(preset:DatePreset)=>{
+  const dates=quotationDatePreset(preset);
+  setDatePreset(preset);setDateFrom(dates.from);setDateTo(dates.to);
+ };
+ const dateRangeInvalid=Boolean(dateFrom&&dateTo&&dateFrom>dateTo);
  const [draft,setDraft]=useState<SharedQuotation|null>(null);
  const [pasteOpen,setPasteOpen]=useState(false);
  const [paste,setPaste]=useState('');
@@ -61,21 +88,24 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
  const blankRows=useMemo(()=>rows.filter(isBlankQuotation),[rows]);
  const active=useMemo(()=>rows.find(r=>r.id===draft?.id),[rows,draft?.id]);
  const calc=draft?quotationSimpleMath(draft):null;
+ const dateFilteredRows=useMemo(()=>rows.filter(r=>
+  quotationDateMatches(r.date,dateFrom,dateTo)&&
+  (!query||norm([r.plate,r.model,r.year,r.buyer,r.appraiser].join(' ')).includes(norm(query)))
+ ),[rows,dateFrom,dateTo,query]);
  const counts=useMemo(()=>({
-  pending:rows.filter(r=>quotationSimpleStatus(r)==='Pendente').length,
-  requote:rows.filter(quotationSimpleNeedsRequote).length,
-  invoiced:rows.filter(r=>quotationSimpleStatus(r)==='Faturado').length,
-  lost:rows.filter(r=>quotationSimpleStatus(r)==='Não convertido').length,
-  all:rows.length
- }),[rows]);
- const filtered=useMemo(()=>rows.filter(r=>{
-  const matchFilter=filter==='all'||filter==='requote'&&quotationSimpleNeedsRequote(r)||
-   filter==='pending'&&quotationSimpleStatus(r)==='Pendente'||
-   filter==='invoiced'&&quotationSimpleStatus(r)==='Faturado'||
-   filter==='lost'&&quotationSimpleStatus(r)==='Não convertido';
-  return matchFilter&&(!query||norm([r.plate,r.model,r.year,r.buyer,r.appraiser].join(' ')).includes(norm(query)));
- }).sort((a,b)=>Number(quotationSimpleNeedsRequote(b))-Number(quotationSimpleNeedsRequote(a))||
-  b.date.localeCompare(a.date)),[rows,filter,query]);
+  pending:dateFilteredRows.filter(r=>quotationSimpleStatus(r)==='Pendente').length,
+  requote:dateFilteredRows.filter(quotationSimpleNeedsRequote).length,
+  invoiced:dateFilteredRows.filter(r=>quotationSimpleStatus(r)==='Faturado').length,
+  lost:dateFilteredRows.filter(r=>quotationSimpleStatus(r)==='Não convertido').length,
+  all:dateFilteredRows.length
+ }),[dateFilteredRows]);
+ const filtered=useMemo(()=>dateFilteredRows.filter(r=>
+  filter==='all'||filter==='requote'&&quotationSimpleNeedsRequote(r)||
+  filter==='pending'&&quotationSimpleStatus(r)==='Pendente'||
+  filter==='invoiced'&&quotationSimpleStatus(r)==='Faturado'||
+  filter==='lost'&&quotationSimpleStatus(r)==='Não convertido'
+ ).sort((a,b)=>Number(quotationSimpleNeedsRequote(b))-Number(quotationSimpleNeedsRequote(a))||
+  b.date.localeCompare(a.date)),[dateFilteredRows,filter]);
  useEffect(()=>{
   if(!initialFavorite)return;
   setDraft({...blank(),plate:initialFavorite.plate||'',
@@ -236,6 +266,42 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
     {item.label} <span className="ml-1 tabular-nums">{item.count}</span>
    </button>)}
   </div>
+  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3" aria-label="Filtro por data da cotação">
+   <div className="flex flex-wrap items-center gap-2">
+    <span className="mr-1 text-xs font-extrabold text-slate-800">Data da cotação</span>
+    {([
+     {id:'all',title:'Todas as datas'},
+     {id:'today',title:'Hoje'},
+     {id:'7days',title:'7 dias'},
+     {id:'30days',title:'30 dias'},
+     {id:'month',title:'Este mês'}
+    ] as const).map(item=><button type="button" key={item.id} onClick={()=>applyDatePreset(item.id)}
+     aria-pressed={datePreset===item.id}
+     className={'rounded-lg border px-2.5 py-1.5 text-xs font-bold transition '+(datePreset===item.id?
+      'border-cyan-800 bg-cyan-800 text-white':'border-slate-300 bg-white text-slate-700 hover:border-cyan-500')}>
+     {item.title}
+    </button>)}
+   </div>
+   <div className="flex flex-wrap items-end gap-2">
+    <label className="min-w-[135px] flex-1 text-xs font-bold text-slate-700 sm:max-w-[185px]">De
+     <input type="date" aria-label="Data inicial da cotação" value={dateFrom}
+      onChange={e=>{setDatePreset('custom');setDateFrom(e.target.value);}}
+      className={input+' mt-1'}/>
+    </label>
+    <label className="min-w-[135px] flex-1 text-xs font-bold text-slate-700 sm:max-w-[185px]">Até
+     <input type="date" aria-label="Data final da cotação" value={dateTo}
+      onChange={e=>{setDatePreset('custom');setDateTo(e.target.value);}}
+      className={input+' mt-1'}/>
+    </label>
+    {(dateFrom||dateTo)&&<button type="button" onClick={()=>applyDatePreset('all')}
+     className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+     Limpar período
+    </button>}
+    <span className="pb-2 text-xs text-slate-500">{datePreset==='all'?'Sem limite de datas':dateRangeInvalid?
+     'Corrija o período selecionado':counts.all+' cotação(ões) no período e na busca'}</span>
+   </div>
+   {dateRangeInvalid&&<p role="alert" className="text-xs font-bold text-rose-700">A data inicial não pode ser posterior à data final.</p>}
+  </div>
   <label className="block">
    <span className="sr-only">Buscar placa, modelo ou lojista</span>
    <input aria-label="Buscar placa, modelo ou lojista" className={input} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Pesquisar placa, modelo, lojista ou avaliador..."/>
@@ -265,7 +331,7 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
      </div></td>
     </tr>)}</tbody>
    </table>
-   {!filtered.length&&<p className="px-4 py-8 text-center text-sm text-slate-600">Nenhuma cotação neste filtro. Use “Todas” ou faça uma nova cotação.</p>}
+   {!filtered.length&&<p className="px-4 py-8 text-center text-sm text-slate-600">Nenhuma cotação corresponde aos filtros. Ajuste as datas, a busca ou selecione “Todas” nas situações.</p>}
   </div>
   <p className="text-xs text-slate-500">A regra de “Calçar novamente” segue os 10 dias da planilha. Relatórios, cadastros, importação de Excel e acompanhamentos avançados ficam em Gestão e relatórios. Nenhum registro é apagado ao trocar de visão. Exclusão de linhas vazias arquiva a informação e não elimina o histórico técnico.</p>
  </section>;
