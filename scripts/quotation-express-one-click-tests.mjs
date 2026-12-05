@@ -39,6 +39,6 @@ assert.ok(ui.includes('initialFavorite?:ExpressVehicleExtract|null'));
 assert.ok(ui.includes('setExpressDraft({...empty()'));
 assert.ok(ui.includes('setExpressOpen(true)'));
 assert.ok(parent.includes("get('cotacaoExpress')==='1'"));
-assert.ok(parent.includes('<MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}/>'));
+assert.ok(parent.includes('<MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}'), 'AutoAvaliar one-click handoff remains mounted on quotations route');
 assert.ok(parent.includes('setFavoriteCotacaoIncoming(captured)'));
 console.log('One-click Cotação Expressa favorite: restricted visible capture, review, route and prefill passed.');
