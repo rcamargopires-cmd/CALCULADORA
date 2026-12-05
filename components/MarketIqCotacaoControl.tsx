@@ -232,8 +232,6 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
  });
  const [periods,setPeriods]=useState<FollowupPeriods>({...FOLLOWUP_DEFAULTS});
  const [periodStatus,setPeriodStatus]=useState<'loading'|'ready'|'error'>('loading');
- const [attentionOnly,setAttentionOnly]=useState(false);
- const [settingsOpen,setSettingsOpen]=useState(false);
  useEffect(()=>{
   setQuoteStatus('loading');
   return listenQuotations(company,rows=>{setItems(rows);setQuoteStatus('ready');setQuoteError('');},
@@ -312,9 +310,7 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
  };
  const active=draft&&selected===draft.id?draft:items.find(x=>x.id===selected);
  const buyers=useMemo(()=>[...new Set([...items.map(r=>r.buyer),...directory.map(r=>r.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[items,directory]);
- const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))&&(!attentionOnly||attentionFor(r).length>0)).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
- const attentionRows=items.filter(r=>attentionFor(r).length>0).sort((a,b)=>b.date.localeCompare(a.date));
- const attentionCount=attentionRows.reduce((sum,r)=>sum+attentionFor(r).length,0);
+ const rows=items.filter(r=>(!buyer||r.buyer===buyer)&&(!stage||statusOf(r)===stage)&&(!query||[r.plate,r.model,r.appraiser,r.company,r.buyer].join(' ').toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>attentionFor(b).length-attentionFor(a).length||b.date.localeCompare(a.date));
  const arrivedQuotations=items.filter(r=>!!arrivedStock(r));
  const arrivedPlates=new Set(arrivedQuotations.map(r=>normalizedPlate(r.plate))).size;
  const newArrivalPlates=new Set(arrivedQuotations.filter(newInStock).map(r=>normalizedPlate(r.plate))).size;
@@ -511,34 +507,6 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
   <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
    {([['Cotações',int(summary.count)],['Faturados',int(summary.invoiced)],['Pendentes',int(summary.pending)],['Margem bruta registrada',money(summary.gross)],['Margem repasse registrada',money(summary.margin)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] text-slate-600">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div>)}
   </div>
-  <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3" aria-label="Atenção e acompanhamento de cotações">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h3 className="text-base font-black text-amber-950">Atenção · Acompanhamento da mesa</h3>
-        <p className="text-xs text-amber-900">Prazos contados da data de cotação. Alertas aparecem nesta tela quando você a abre.</p></div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={control+' !w-auto !border-amber-300 !font-bold'} onClick={()=>setAttentionOnly(v=>!v)} aria-pressed={attentionOnly}>{attentionOnly?'Exibir todos':'Filtrar atenção'}</button>
-        <button type="button" className={control+' !w-auto !border-amber-300 !font-bold'} onClick={()=>setSettingsOpen(v=>!v)} aria-expanded={settingsOpen}>Configurar prazos</button>
-      </div>
-    </div>
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {([['Veículos em atenção',attentionRows.length],['Ações vencidas',attentionCount],['Reavaliar',items.filter(r=>attentionFor(r).includes('reassess')).length],['Verificar entrada',items.filter(r=>attentionFor(r).includes('entry')).length]] as const).map(([label,value])=><div key={label} className="rounded-lg border border-amber-200 bg-white p-3"><p className="text-xs text-slate-600">{label}</p><p className="text-2xl font-black text-amber-900">{int(value)}</p></div>)}
-    </div>
-    {settingsOpen&&<div className="grid gap-3 rounded-lg border bg-white p-3 sm:grid-cols-3">
-      {FOLLOWUP_KINDS.map(kind=><label key={kind} className="text-xs font-bold text-slate-700">{FOLLOWUP_LABELS[kind]} · após X dias
-        <input className={control+' mt-1'} min="1" max="365" step="1" type="number" value={periods[kind]} disabled={periodStatus!=='ready'} onChange={e=>{const n=Number(e.target.value);if(n>=1&&n<=365)void setPeriod(kind,n);}}/>
-      </label>)}
-      <p className="text-xs text-slate-600 sm:col-span-3">Prazos e conclusões ficam compartilhados no Firebase com a equipe autorizada. Não há envio automático de WhatsApp, push ou e-mail. Uma cotação faturada ou marcada como não convertida deixa de gerar avisos.</p>
-    </div>}
-    {attentionRows.length>0?<div className="max-h-72 space-y-2 overflow-auto">
-      {attentionRows.slice(0,25).map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-3">
-        <div className="min-w-0"><p className="text-sm font-bold text-slate-900">{r.plate||'Sem placa'} · {r.model||'Veículo sem modelo'}</p>
-          <p className="text-xs text-slate-600">{r.date||'Data não informada'} · {r.buyer||'Lojista não informado'}</p>
-          <p className="text-xs font-semibold text-amber-800">{attentionFor(r).map(k=>FOLLOWUP_LABELS[k]).join(' · ')}</p></div>
-        <button type="button" className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-950" onClick={()=>{openQuote(r);setAttentionOnly(false);}}>Tratar pendência</button>
-      </div>)}
-      {attentionRows.length>25&&<p className="text-xs text-amber-900">Exibindo 25 de {attentionRows.length} veículos. Use “Filtrar atenção” para ver todos na tabela.</p>}
-    </div>:<p className="rounded-lg border border-emerald-200 bg-white p-3 text-sm font-semibold text-emerald-800">Nenhuma pendência vencida entre as cotações com data válida e status pendente.</p>}
-  </section>
   <div className="grid gap-2 sm:grid-cols-3">
    <input aria-label="Buscar placa, modelo ou avaliador" className={control} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar placa, modelo, avaliador..."/>
    <select aria-label="Filtrar por lojista" className={control} value={buyer} onChange={e=>setBuyer(e.target.value)}><option value="">Todos os lojistas</option>{buyers.map(b=><option key={b}>{b}</option>)}</select>
@@ -546,6 +514,15 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
   </div>
   {!!byBuyer.length&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-bold">Cotações por lojista (até 8)</h3><div className="mt-2 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={byBuyer} margin={{top:8,right:8,bottom:50,left:0}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} height={60} tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Cotações" fill="#0f766e" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>}
   <div className="max-h-96 overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[980px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-700"><tr>{['Data','Placa','Modelo','Lojista','Pago','Calçado','Margem repasse','Situação','Atenção','Ação'].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.date}</td><td className="p-2 font-bold">{r.plate}</td><td className="max-w-52 truncate p-2">{r.model}</td><td className="p-2">{r.buyer}</td><td className="p-2">{money(r.paid)}</td><td className="p-2">{money(r.quoted)}</td><td className="p-2">{money(r.repasseMargin)}</td><td className="p-2">{arrivedStock(r)?<span className="font-bold text-emerald-800">{newInStock(r)?'✅ Entrou no estoque':'✓ Consta no estoque'} · {arrivedStock(r)?.store||'Dealer'}</span>:statusOf(r)}</td><td className="p-2">{attentionFor(r).length?<span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-900">{attentionFor(r).length} pendência(s)</span>:<span className="text-slate-500">—</span>}</td><td className="p-2"><button type="button" className="font-bold text-cyan-800 underline" onClick={()=>openQuote(r)}>Detalhes</button></td></tr>)}</tbody></table>{!rows.length&&<p className="p-4 text-sm text-slate-500">Nenhuma cotação neste filtro.</p>}</div>
+  <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs" aria-label="Configuração opcional dos prazos das cotações">
+   <summary className="cursor-pointer font-semibold text-slate-700">Configurar prazos dos lembretes (opcional)</summary>
+   <div className="mt-3 grid gap-3 rounded-lg bg-white p-3 sm:grid-cols-3">
+    {FOLLOWUP_KINDS.map(kind=><label key={kind} className="text-xs font-bold text-slate-700">{FOLLOWUP_LABELS[kind]} · após X dias
+     <input className={control+' mt-1'} min="1" max="365" step="1" type="number" value={periods[kind]} disabled={periodStatus!=='ready'} onChange={e=>{const n=Number(e.target.value);if(n>=1&&n<=365)void setPeriod(kind,n);}}/>
+    </label>)}
+    <p className="text-xs text-slate-600 sm:col-span-3">Os prazos ficam compartilhados com a equipe autorizada. As pendências continuam disponíveis na coluna Atenção e nos detalhes das cotações.</p>
+   </div>
+  </details>
   {active&&createPortal(<div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 p-2 sm:p-5">
  <div role="dialog" aria-modal="true" aria-labelledby="quotation-detail-title" className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-cyan-200 bg-white text-slate-900 shadow-2xl">
  <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">

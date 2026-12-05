@@ -10,6 +10,12 @@ for(const src of [view,controller]){
  const result=ts.transpileModule(src,{compilerOptions:opts,reportDiagnostics:true});
  assert.equal((result.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
 }
+assert.ok(!controller.includes('aria-label="Atenção e acompanhamento de cotações"'),'Cluttered attention panel is removed');
+assert.ok(!controller.includes('Tratar pendência'),'Duplicate attention cards and buttons are not rendered');
+assert.ok(!controller.includes('attentionOnly'),'Removed attention-only filter does not affect normal table rows');
+assert.ok(controller.includes('Configurar prazos dos lembretes (opcional)'),'Deadline configuration remains accessible but collapsed');
+assert.ok(controller.includes("attentionFor(r).length?"),'Existing attention badges remain in management table');
+assert.ok(controller.includes("FOLLOWUP_KINDS.map(kind=>"),'Follow-up actions remain in quote details');
 assert.ok(controller.includes("mode==='mesa'"),'Operator mode is default entry point');
 assert.ok(controller.includes("switchMode('gestao')"),'Managers can return to full tools');
 assert.ok(controller.includes("switchMode('mesa')"),'Operators can return to simplified desk');
