@@ -83,11 +83,12 @@ const parse=(buffer:ArrayBuffer):Quotation[]=>{
   rate:number(get(row,17)),commission:number(get(row,18)),invoicedAt:dateText(get(row,19)),invoiced:asText(get(row,20))
  }));
 };
-export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user:User;initialFavorite?:ExpressVehicleExtract|null}){
+export default function MarketIqCotacaoControl({user,initialFavorite=null,focusPlate='',focusToken=0}:{user:User;initialFavorite?:ExpressVehicleExtract|null;focusPlate?:string;focusToken?:number}){
  const key='motyq:cotacao-control:v1:'+companyIdForUser(user)+':'+String(user.email||'').toLowerCase();
  const [mode,setMode]=useState<'mesa'|'gestao'>(()=>{
   try{return localStorage.getItem(key+':mode')==='gestao'?'gestao':'mesa';}catch{return 'mesa';}
  });
+ useEffect(()=>{if(focusToken>0&&focusPlate)setMode('mesa');},[focusPlate,focusToken]);
  const switchMode=(next:'mesa'|'gestao')=>{
   setMode(next);
   try{localStorage.setItem(key+':mode',next);}catch{/* Storage unavailable */}
@@ -387,7 +388,7 @@ export default function MarketIqCotacaoControl({user,initialFavorite=null}:{user
  if(mode==='mesa')return <MarketIqCotacaoMesaSimples
   company={company} email={email} rows={items} buyers={buyers}
   ready={quoteStatus==='ready'} error={quoteError}
-  initialFavorite={initialFavorite} onOpenManagement={()=>switchMode('gestao')}/>;
+  initialFavorite={initialFavorite} focusPlate={focusPlate} focusToken={focusToken} onOpenManagement={()=>switchMode('gestao')}/>;
  return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-sm" aria-label="Controle histórico de cotações">
   <div className="flex flex-wrap items-center justify-between gap-3">
    <div><h2 className="text-xl font-black text-slate-950">Controle de cotações e repasses</h2>
