@@ -63,7 +63,7 @@ assert.equal(complete.actions.find(a=>a.id==='requote').count,2);
 assert.equal(complete.actions.find(a=>a.id==='model-pressure').count,4);
 assert.ok(complete.actions.find(a=>a.id==='model-pressure').detail.includes('CRETA'),'Family grouping remains exact');
 const copy=primeCopyBriefing(complete);
-assert.ok(copy.includes('R&&copy.includes('MOTYQ PRIME'));
+assert.ok(copy.includes('R$')&&copy.toLowerCase().includes('não')&&copy.includes('MOTYQ PRIME'));
 const noPrior=buildPrimeBriefing({...{current,quotes,stockSource:'shared',today:'2026-12-05'},previous:null});
 assert.ok(!noPrior.actions[0].title.includes('recém-identificados'),'No false stock entry claims without previous snapshot');
 const missingQuotes=buildPrimeBriefing({current,previous:prior,quotes:null,stockSource:'shared',today:'2026-12-05'});
