@@ -5,6 +5,7 @@ import {User} from '../types';
 import {auth} from '../firebase';
 import MarketIqManagementDashboard from './MarketIqManagementDashboard';
 import MarketIqSimpleHome from './MarketIqSimpleHome';
+import MotyqPrimeBriefing from './MotyqPrimeBriefing';
 import type {MarketIqIncomingFile,MarketIqWorkbookKind} from '../services/marketIqSmartImport';
 import type {SimpleIqDestination} from '../services/marketIqSimpleNavigation';
 import {House,Menu,Search} from 'lucide-react';
@@ -154,6 +155,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  const [showAllTools,setShowAllTools]=useState(false);
  const [quickStockTerm,setQuickStockTerm]=useState('');
  const [quickStockRequest,setQuickStockRequest]=useState<{term:string;id:number}|null>(null);
+ const [primeQuoteFocus,setPrimeQuoteFocus]=useState<{plate:string;token:number}>({plate:'',token:0});
  const [stockXrayRequest,setStockXrayRequest]=useState(0);
  // One in-memory File handoff; no raw workbooks stored in browser storage.
  const [smartIncomingFile,setSmartIncomingFile]=useState<MarketIqIncomingFile|null>(null);
@@ -1074,6 +1076,19 @@ export default function ManualPricingWorkspace({user}:{user:User}){
     </button>
    </div>
   </section>
+  <MotyqPrimeBriefing companyId={dealerCompanyId}
+   current={radarLoadedScope===captureScope?radarSnapshot:null}
+   previous={radarLoadedScope===captureScope?radarPreviousSnapshot:null}
+   stockSource={radarLoadedScope===captureScope&&radarCloudState==='shared'?'shared':
+    radarLoadedScope===captureScope&&radarSnapshot?'cache':'unavailable'}
+   onOpenStock={term=>{
+    setQuickStockRequest(previous=>({term:term.slice(0,90),id:(previous?.id||0)+1}));
+    navigateSimple('radar');
+   }}
+   onOpenQuotation={plate=>{
+    setPrimeQuoteFocus(previous=>({plate,token:previous.token+1}));
+    navigateSimple('consulted');
+   }}/>
   <details className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Outras ferramentas do Motyq IQ">
    <summary className="cursor-pointer text-sm font-black text-[#153f51]">Outras ferramentas, pesquisa rápida e funções avançadas</summary>
    <div className="mt-4 space-y-5">
@@ -1212,7 +1227,8 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  </div>
  {deskSection==='dashboard'?<MarketIqManagementDashboard user={user} onOpenArchive={()=>switchDeskSection('archive')}/>:
   deskSection==='consulted'?<div className="space-y-5">
-    <MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}/>
+    <MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}
+      focusPlate={primeQuoteFocus.plate} focusToken={primeQuoteFocus.token}/>
     <MarketIqConsultedRepasse user={user}
       vehicleFromDesk={{plate,brand,model,year,km,vehicleType,fipe:fipe?.value||0}}
       incomingVehicle={quoteFromRadar}
