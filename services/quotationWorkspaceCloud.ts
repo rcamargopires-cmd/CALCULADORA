@@ -1,4 +1,4 @@
-import {collection,doc,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,getDocs,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {db} from '../firebase';
 
 export type SharedQuotation={
@@ -44,6 +44,16 @@ export const quotationArchived=(r:SharedQuotation)=>String(r.status||'').trim()=
 export async function archiveBlankQuotation(company:string,row:QuotationRecord,email:string){
  if(!isBlankQuotation(row))throw Error('Somente registros vazios, sem placa, veículo ou valores, podem ser excluídos aqui.');
  await writeQuotation(company,{...row,status:'Excluído'},email,row.revision);
+}
+/** Explicit, one-time company-scoped fetch for the PRIME briefing.
+ * No additional realtime listener, upload, polling, or permission bypass. */
+export async function readQuotationsForBriefing(company:string):Promise<QuotationRecord[]>{
+ const snap=await getDocs(collectionFor(company));
+ return snap.docs.map(d=>{
+  const raw=d.data();
+  return {...normalize(raw as SharedQuotation),id:d.id,
+   revision:Number(raw.revision||0),checks:(raw.checks||{}) as QuotationTasks};
+ }).filter(r=>!quotationArchived(r));
 }
 export function listenQuotations(company:string,received:(rows:QuotationRecord[])=>void,failed:(err:Error)=>void){
  return onSnapshot(collectionFor(company),snap=>received(snap.docs.map(d=>{
