@@ -10,6 +10,7 @@ type DatePreset='all'|'today'|'7days'|'30days'|'month'|'custom';
 type Props={
  company:string;email:string;rows:QuotationRecord[];buyers:string[];
  ready:boolean;error?:string;initialFavorite?:ExpressVehicleExtract|null;
+ focusPlate?:string;focusToken?:number;
  onOpenManagement:()=>void;
 };
 const localDay=(d=new Date())=>
@@ -67,7 +68,7 @@ const blank=():SharedQuotation=>({
 const input='w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-950 focus:border-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-200';
 const fmtDate=(d:string)=>/^\d{4}-\d\d-\d\d$/.test(d)?d.slice(8,10)+'/'+d.slice(5,7):d||'—';
 const norm=(text:string)=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
-export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,ready,error,initialFavorite,onOpenManagement}:Props){
+export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,ready,error,initialFavorite,focusPlate,focusToken,onOpenManagement}:Props){
  const [filter,setFilter]=useState<Filter>('pending');
  const [query,setQuery]=useState('');
  const [datePreset,setDatePreset]=useState<DatePreset>('all');
@@ -84,6 +85,12 @@ export default function MarketIqCotacaoMesaSimples({company,email,rows,buyers,re
  const [more,setMore]=useState(false);
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
+ useEffect(()=>{
+  if(!focusToken||!focusPlate)return;
+  // PRIME opens a specific existing plate, without editing it or bypassing verification.
+  setFilter('all');setQuery(focusPlate);
+ },[focusPlate,focusToken]);
+
  const [cleanupProgress,setCleanupProgress]=useState('');
  const blankRows=useMemo(()=>rows.filter(isBlankQuotation),[rows]);
  const active=useMemo(()=>rows.find(r=>r.id===draft?.id),[rows,draft?.id]);
