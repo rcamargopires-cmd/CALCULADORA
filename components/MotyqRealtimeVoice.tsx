@@ -76,10 +76,10 @@ export default function MotyqRealtimeVoice({companyId,onClose}:Props){
    setNotice('O serviço de voz retornou um erro. Você pode encerrar e tentar novamente.');return;
   }
   if(event?.type==='conversation.item.input_audio_transcription.completed'&&event.transcript){
-   setTurns(old=>[...old,{speaker:'voce',text:String(event.transcript)}].slice(-20));
+   setTurns(old=>[...old,{speaker:'voce' as const,text:String(event.transcript)}].slice(-20));
   }
   if(event?.type==='response.output_audio_transcript.done'&&event.transcript){
-   setTurns(old=>[...old,{speaker:'motyq',text:String(event.transcript)}].slice(-20));
+   setTurns(old=>[...old,{speaker:'motyq' as const,text:String(event.transcript)}].slice(-20));
   }
   if(event?.type!=='response.done')return;
   const calls=(event.response?.output||[]).filter((item:any)=>item?.type==='function_call');
