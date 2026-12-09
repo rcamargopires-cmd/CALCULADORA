@@ -4,7 +4,7 @@ const FIREBASE_API_KEY='AIzaSyAZ5AjBE71pZOcCtKE7ZM8V14I7DNnf0-Q';
 const clean=(value:any,max=500)=>String(value||'').trim().slice(0,max);
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 
-const verifyFirebaseToken=async(idToken:string)=>{
+export const verifyFirebaseToken=async(idToken:string)=>{
   const response=await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_API_KEY}`,{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idToken}),
   });
