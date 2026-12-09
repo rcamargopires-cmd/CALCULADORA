@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {auth} from '../firebase';
 import {Mic,MicOff,Volume2,VolumeX,X} from 'lucide-react';
 import MarketIqVoiceHologram from './MarketIqVoiceHologram';
+import MotyqRealtimeVoice from './MotyqRealtimeVoice';
 import {dealerRadarTextMatches,type DealerStockSnapshot} from '../services/marketIqDealerRadar';
 import {getDealerQuickIndex,findDealerQuickModel,type DealerQuickIndex} from '../services/marketIqDealerCloudClient';
 import {mobileQuickIntent,mobileYearOptions,type MobileFipeOption} from '../services/marketIqMobileFlow';
@@ -69,6 +70,7 @@ export default function MotyqVoiceConversation({snapshot,stockReady,companyId,on
  const [turns,setTurns]=useState<ChatTurn[]>([]);
  const [listen,setListen]=useState(false);
  const [wakeEnabled,setWakeEnabled]=useState(false);
+ const [liveMode,setLiveMode]=useState(false);
  const [speechDetected,setSpeechDetected]=useState(false);
  const [captured,setCaptured]=useState('');
  const [micState,setMicState]=useState<'idle'|'starting'|'listening'|'processing'>('idle');
@@ -629,10 +631,13 @@ export default function MotyqVoiceConversation({snapshot,stockReady,companyId,on
   if(!('speechSynthesis'in window)||muted)startCycle();
  };
  const sendText=(event:React.FormEvent)=>{event.preventDefault();const text=input.trim();if(!text)return;setInput('');respond(text);};
+ if(liveMode)return <MotyqRealtimeVoice companyId={companyId} onClose={()=>setLiveMode(false)}/>;
  return <section aria-label="MOTYQ Voice" className="rounded-2xl border border-cyan-300 bg-[#071a2e] p-4 text-white shadow-xl sm:p-6">
   <header className="mb-4 flex items-center justify-between gap-2">
    <div><h2 className="text-xl font-black text-white">MOTYQ VOICE · Laboratório</h2><p className="text-xs text-cyan-100">Somente na sua conta · Conversa assistida no navegador</p></div>
-   <button type="button" onClick={onClose} aria-label="Fechar conversa" className="rounded-lg border border-white/30 p-2 text-white"><X size={20}/></button>
+   <div className="flex items-center gap-2"><button type="button" onClick={()=>{stop();window.speechSynthesis?.cancel();setLiveMode(true);}}
+    className="rounded-lg bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950">Conversa ao vivo (beta)</button>
+   <button type="button" onClick={onClose} aria-label="Fechar conversa" className="rounded-lg border border-white/30 p-2 text-white"><X size={20}/></button></div>
   </header>
   <div className="mb-4 max-h-80 space-y-3 overflow-auto rounded-xl border border-cyan-900/40 bg-[#112b43] p-4" role="log" aria-live="polite">
    {turns.map((turn,i)=><div key={i} className={'rounded-xl p-3 text-sm leading-6 '+(turn.speaker==='motyq'?'bg-[#173c5b] text-cyan-50':'ml-5 bg-white text-slate-900')}>
