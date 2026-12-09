@@ -148,7 +148,7 @@ export default function MotyqRealtimeVoice({companyId,onClose}:Props){
    };
    const offer=await pc.createOffer();
    await pc.setLocalDescription(offer);
-   const response=await fetch('/api/motyq-realtime',{
+   const response=await fetch('/api/motyq-voice?action=realtime',{
     method:'POST',headers:{
      'Content-Type':'application/sdp','Authorization':'Bearer '+token
     },body:offer.sdp||'',signal:AbortSignal.timeout(20000)
