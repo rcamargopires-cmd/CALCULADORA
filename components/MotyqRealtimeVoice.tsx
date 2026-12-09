@@ -150,7 +150,7 @@ export default function MotyqRealtimeVoice({companyId,onClose}:Props){
    await pc.setLocalDescription(offer);
    const response=await fetch('/api/motyq-voice?action=realtime',{
     method:'POST',headers:{
-     'Content-Type':'application/sdp','Authorization':'Bearer '+token
+     'Content-Type':'text/plain','Authorization':'Bearer '+token
     },body:offer.sdp||'',signal:AbortSignal.timeout(20000)
    });
    if(!response.ok){
