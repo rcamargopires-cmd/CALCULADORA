@@ -42,7 +42,7 @@ export default function MotyqRealtimeVoice({companyId,onClose}:Props){
   const teto=destino==='repasse'
    ?Math.max(0,(referencia-8000)*0.85)
    :Math.max(0,referencia*0.85-gastos);
-  return {referencia,detino:destino,teto:Math.round(teto*100)/100,
+  return {referencia,destino,teto:Math.round(teto*100)/100,
    valorFormatado:brl(teto),gastosInformados:gastos,
    gastosDescontados:destino==='showroom',
    observacao:destino==='repasse'?'Gastos somente informativos. Não foram descontados.':
