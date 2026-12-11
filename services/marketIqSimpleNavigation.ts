@@ -3,7 +3,7 @@
  * A navegação é local e determinística. Nenhuma chamada ao banco/IA adicional
  * é feita nesta tela. Os módulos existentes mantêm todas as suas permissões.
  */
-export type SimpleIqDestination='pricing'|'consulted'|'radar'|'dashboard'|'history'|'archive'|'plateHistory'|'approvals'|'learning';
+export type SimpleIqDestination='pricing'|'consulted'|'radar'|'dashboard'|'history'|'archive'|'plateHistory'|'approvals'|'learning'|'tax';
 export type SimpleIqIntent={destination:SimpleIqDestination;plate?:string;explanation:string};
 const clean=(s:string)=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function parseSimpleIqIntent(raw:string):SimpleIqIntent|null{
@@ -12,6 +12,8 @@ export function parseSimpleIqIntent(raw:string):SimpleIqIntent|null{
  const compact=text.toUpperCase().replace(/[^A-Z0-9]/g,'');
  const plate=text.match(/\b([a-z]{3})[ -]?([0-9][a-z0-9][0-9]{2})\b/i);
  const selectedPlate=plate?(plate[1]+plate[2]).toUpperCase():undefined;
+ if(/cnpj|tribut|imposto|simples nacional|reforma tributaria|credito de cbs|calculadora fiscal/.test(text))
+  return {destination:'tax',explanation:'Abrir Calculadora Tributária com consulta por CNPJ'};
  if(/cot(a|ar|acao|acoes)|lojista|comprador|proposta|whatsapp/.test(text))
   return {destination:'consulted',explanation:'Abrir a Cotação Mesa e consultar lojistas'};
  if(/estoque|dealer|radar|giro|parados/.test(text))

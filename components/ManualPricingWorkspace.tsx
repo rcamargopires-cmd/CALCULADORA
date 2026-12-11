@@ -5,6 +5,7 @@ import {User} from '../types';
 import {auth} from '../firebase';
 import MarketIqManagementDashboard from './MarketIqManagementDashboard';
 import MarketIqSimpleHome from './MarketIqSimpleHome';
+import MarketIqTaxCalculator from './MarketIqTaxCalculator';
 import type {MarketIqIncomingFile,MarketIqWorkbookKind} from '../services/marketIqSmartImport';
 import type {SimpleIqDestination} from '../services/marketIqSimpleNavigation';
 import {House,Menu,Search} from 'lucide-react';
@@ -108,13 +109,13 @@ const validSource=(a:Ad)=>{try{
 }catch{return false;}};
 export default function ManualPricingWorkspace({user}:{user:User}){
  const key='motyq-iq-local-test-'+user.email.toLowerCase();
- const [deskSection,setDeskSection]=useState<'home'|'dashboard'|'pricing'|'consulted'|'approvals'|'history'|'learning'|'archive'|'plateHistory'|'radar'>(()=>{
+ const [deskSection,setDeskSection]=useState<'home'|'dashboard'|'pricing'|'consulted'|'approvals'|'history'|'learning'|'archive'|'plateHistory'|'radar'|'tax'>(()=>{
    if(new URLSearchParams(window.location.hash.replace(/^#/,'')).has('motyq-import')||
       window.location.hash.startsWith('#'+AUTOAVALIAR_FAVORITE_HASH_KEY+'=')){
       return new URLSearchParams(window.location.search).get('cotacaoExpress')==='1'?'consulted':'pricing';
    }
    const previous=sessionStorage.getItem('motyq-iq-active-desk-tab');
-   return previous==='home'||previous==='pricing'||previous==='consulted'||previous==='approvals'||previous==='history'||previous==='learning'||previous==='archive'||previous==='plateHistory'||previous==='radar'||previous==='dashboard'?previous:'home';
+   return previous==='home'||previous==='pricing'||previous==='consulted'||previous==='approvals'||previous==='history'||previous==='learning'||previous==='archive'||previous==='plateHistory'||previous==='radar'||previous==='dashboard'||previous==='tax'?previous:'home';
  });
  const [selectedPlateForHistory,setSelectedPlateForHistory]=useState('');
  const [quoteFromRadar,setQuoteFromRadar]=useState<{token:string;vehicle:Partial<ConsultedVehicle>}|null>(null);
@@ -158,7 +159,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  // One in-memory File handoff; no raw workbooks stored in browser storage.
  const [smartIncomingFile,setSmartIncomingFile]=useState<MarketIqIncomingFile|null>(null);
  const consumeSmartFile=(token:string)=>setSmartIncomingFile(current=>current?.token===token?null:current);
- const switchDeskSection=(next:'home'|'dashboard'|'pricing'|'consulted'|'approvals'|'history'|'learning'|'archive'|'plateHistory'|'radar')=>{
+ const switchDeskSection=(next:'home'|'dashboard'|'pricing'|'consulted'|'approvals'|'history'|'learning'|'archive'|'plateHistory'|'radar'|'tax')=>{
    setDeskSection(next);try{sessionStorage.setItem('motyq-iq-active-desk-tab',next);}catch{}
  };
  const formKey='motyq-iq-preview-inputs-'+user.email.toLowerCase();
@@ -1073,6 +1074,12 @@ export default function ManualPricingWorkspace({user}:{user:User}){
      <span aria-hidden="true" className="text-2xl font-black text-[#126083]">→</span>
     </button>
    </div>
+   <button type="button" onClick={()=>navigateSimple('tax')}
+    className="flex w-full items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-left shadow-sm hover:bg-amber-100">
+    <span><strong className="block text-base font-black text-slate-950">Calculadora Tributária 2027 · Consulta CNPJ</strong>
+     <span className="mt-1 block text-xs text-slate-700">Identificar o vendedor e simular CBS, créditos e teto de compra</span></span>
+    <span aria-hidden="true" className="text-xl font-black text-amber-700">→</span>
+   </button>
   </section>
   <details className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Outras ferramentas do Motyq IQ">
    <summary className="cursor-pointer text-sm font-black text-[#153f51]">Outras ferramentas, pesquisa rápida e funções avançadas</summary>
@@ -1168,7 +1175,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   <button type="button" onClick={()=>navigateSimple('home')} className="inline-flex items-center gap-2 rounded-xl bg-[#153f51] px-4 py-2.5 text-xs font-black text-white">
    <House size={16}/>Início</button>
   {([
-    ['pricing','Avaliar'],['consulted','Cotar'],['radar','Estoque'],['dashboard','Resultados']
+    ['pricing','Avaliar'],['consulted','Cotar'],['radar','Estoque'],['dashboard','Resultados'],['tax','Tributos 2027']
   ] as const).map(([section,label])=>
    <button key={section} type="button" onClick={()=>navigateSimple(section)} aria-current={deskSection===section?'page':undefined}
     className={'rounded-xl px-3 py-2.5 text-xs font-bold transition '+(deskSection===section?'bg-cyan-50 text-cyan-950 ring-1 ring-cyan-200':'text-slate-700 hover:bg-slate-100')}>{label}</button>)}
@@ -1190,7 +1197,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='radar'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Radar de Compra <span className="ml-1 rounded bg-cyan-100 px-1.5 py-0.5 text-[10px] font-black text-cyan-900">NOVO</span></button>
   <button type="button" onClick={()=>switchDeskSection('consulted')} aria-current={deskSection==='consulted'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='consulted'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Cotação Mesa</button>
-  <button type="button" onClick={()=>switchDeskSection('approvals')} aria-current={deskSection==='approvals'?'page':undefined}
+<button type="button" onClick={()=>switchDeskSection('approvals')} aria-current={deskSection==='approvals'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='approvals'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Solicitações e aprovações</button>
   <button type="button" onClick={()=>switchDeskSection('learning')} aria-current={deskSection==='learning'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='learning'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Aprendizado IQ</button>
@@ -1210,7 +1217,8 @@ export default function ManualPricingWorkspace({user}:{user:User}){
     className={'rounded-md px-3 py-2 text-xs font-semibold transition-colors '+(deskSection==='plateHistory'?'bg-white text-[#153f51] shadow-sm ring-1 ring-slate-200':'text-slate-600 hover:bg-white hover:text-slate-900')}>Histórico por placa</button>
   </nav>}
  </div>
- {deskSection==='dashboard'?<MarketIqManagementDashboard user={user} onOpenArchive={()=>switchDeskSection('archive')}/>:
+ {deskSection==='tax'?<MarketIqTaxCalculator/>:
+   deskSection==='dashboard'?<MarketIqManagementDashboard user={user} onOpenArchive={()=>switchDeskSection('archive')}/>:
   deskSection==='consulted'?<div className="space-y-5">
     <MarketIqCotacaoControl user={user} initialFavorite={favoriteCotacaoIncoming}/>
     <MarketIqConsultedRepasse user={user}
