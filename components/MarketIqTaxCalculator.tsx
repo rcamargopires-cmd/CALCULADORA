@@ -133,3 +133,5 @@ export default function MarketIqTaxCalculator(){
    </div>:<p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 font-semibold text-amber-950">Selecione o enquadramento fiscal do vendedor para visualizar uma hipótese de cálculo. O CNPJ isolado não determina o imposto da operação.</p>}
   <p className="text-xs leading-5 text-slate-600">Base legal a confirmar para cada operação: LC 214/2025, art. 171, e regulamentação vigente. Simulação informativa e não vinculante. Não grava dados fiscais nem altera avaliações existentes.</p>
  </section>;
+
+}
