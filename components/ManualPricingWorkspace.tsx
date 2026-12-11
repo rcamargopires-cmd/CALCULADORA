@@ -1197,9 +1197,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='radar'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Radar de Compra <span className="ml-1 rounded bg-cyan-100 px-1.5 py-0.5 text-[10px] font-black text-cyan-900">NOVO</span></button>
   <button type="button" onClick={()=>switchDeskSection('consulted')} aria-current={deskSection==='consulted'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='consulted'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Cotação Mesa</button>
-  <button type="button" onClick={()=>switchDeskSection('tax')} aria-current={deskSection==='tax'?'page':undefined}
-    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='tax'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Calculadora Tributária</button>
-   <button type="button" onClick={()=>switchDeskSection('approvals')} aria-current={deskSection==='approvals'?'page':undefined}
+<button type="button" onClick={()=>switchDeskSection('approvals')} aria-current={deskSection==='approvals'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='approvals'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Solicitações e aprovações</button>
   <button type="button" onClick={()=>switchDeskSection('learning')} aria-current={deskSection==='learning'?'page':undefined}
    className={'rounded-lg px-3.5 py-2.5 text-[13px] font-bold transition-colors '+(deskSection==='learning'?'bg-[#153f51] text-white shadow-sm':'text-slate-700 hover:bg-slate-100')}>Aprendizado IQ</button>
