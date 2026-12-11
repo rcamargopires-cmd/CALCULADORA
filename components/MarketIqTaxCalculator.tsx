@@ -1,18 +1,21 @@
-import React,{useState,useMemo} from 'react';
+import React,{useState,useMemo,useCallback,useEffect,useRef} from 'react';
 import {Building2,Calculator,ExternalLink,Search,ShieldAlert} from 'lucide-react';
-import {calculateTaxScenario,isValidCnpj,normalizeCnpj,type CnpjPublicData,type SellerTaxProfile} from '../services/marketIqTaxSimulator';
+import {calculateTaxScenario,classifySellerFromCnpj,isValidCnpj,normalizeCnpj,type CnpjPublicData,type SellerTaxProfile} from '../services/marketIqTaxSimulator';
 
 const fmt=(number:number)=>number.toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:2});
 const n=(v:string)=>{const value=Number(v.replace(',','.'));return Number.isFinite(value)?Math.max(0,value):0;};
 const field='mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-950 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-200';
 const labels:Record<SellerTaxProfile,string>={
- individual:'Pessoa física (CPF)',mei:'MEI',regular:'PJ regime regular de IBS/CBS',
+ individual:'Pessoa física (CPF)',mei:'MEI',regular:'PJ fora do Simples (regime regular a confirmar)',
  simples:'PJ Simples, CBS no DAS (hipótese)',undocumented:'Sem documento fiscal',unknown:'Não identificado'
 };
 export default function MarketIqTaxCalculator(){
  const [cnpj,setCnpj]=useState('');
  const [company,setCompany]=useState<CnpjPublicData|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [checkedAt,setCheckedAt]=useState<number|null>(null);
+ const lookupController=useRef<AbortController|null>(null);
+ const lookupSeq=useRef(0),lastFetchedCnpj=useRef(''),inFlightCnpj=useRef('');
  const [seller,setSeller]=useState<SellerTaxProfile>('individual');
  const [sale,setSale]=useState('105060'),[purchase,setPurchase]=useState('92000');
  const [prep,setPrep]=useState('2000'),[other,setOther]=useState('0');
@@ -23,29 +26,49 @@ export default function MarketIqTaxCalculator(){
   salePrice:n(sale),purchasePrice:n(purchase),preparation:n(prep),otherCosts:n(other),
   desiredMarginPercent:n(desired),cbsRatePercent:n(cbs),simplesCreditPercent:n(simplesCredit),seller
  }),[sale,purchase,prep,other,desired,cbs,simplesCredit,seller]);
- const consult=async(event:React.FormEvent)=>{
-  event.preventDefault();setError('');setCompany(null);
-  const clean=normalizeCnpj(cnpj);
-  if(!isValidCnpj(clean)){setError('Informe um CNPJ válido, com 14 caracteres.');return;}
-  setBusy(true);setSeller('unknown');setTaxParametersConfirmed(false);setDocumented(false);
-  const controller=new AbortController();
+ const lookup=useCallback(async(clean:string)=>{
+  if(lastFetchedCnpj.current===clean||inFlightCnpj.current===clean)return;
+  lookupController.current?.abort();
+  const controller=new AbortController(),id=++lookupSeq.current;
+  lookupController.current=controller;inFlightCnpj.current=clean;
+  setError('');setCompany(null);setCheckedAt(null);setBusy(true);
+  setSeller('unknown');setTaxParametersConfirmed(false);setDocumented(false);
   const timeout=window.setTimeout(()=>controller.abort(),12000);
   try{
    const response=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+encodeURIComponent(clean),{signal:controller.signal,cache:'no-store'});
    if(!response.ok)throw new Error(response.status===404?'CNPJ não localizado.':'Consulta pública indisponível ('+response.status+').');
    const body:CnpjPublicData=await response.json();
    if(normalizeCnpj(body.cnpj)!==clean||!body.razao_social)throw new Error('Dados inconsistentes. Consulte o cadastro oficial.');
-   setCompany(body);
-   setSeller(body.opcao_pelo_mei===true?'mei':body.opcao_pelo_simples===true?'simples':'unknown');
-  }catch(e:any){setError(e?.name==='AbortError'?'Consulta demorou demais. Confirme pelo portal oficial.':String(e?.message||'Não foi possível consultar este CNPJ.'));}
-  finally{window.clearTimeout(timeout);setBusy(false);}
+   if(id!==lookupSeq.current)return;
+   lastFetchedCnpj.current=clean;setCompany(body);setCheckedAt(Date.now());
+   setSeller(classifySellerFromCnpj(body));
+  }catch(e:any){
+   if(id!==lookupSeq.current)return;
+   setError(e?.name==='AbortError'?'Consulta demorou demais. Confirme pelo portal oficial.':String(e?.message||'Não foi possível consultar este CNPJ.'));
+  }finally{
+   window.clearTimeout(timeout);
+   if(id===lookupSeq.current){inFlightCnpj.current='';lookupController.current=null;setBusy(false);}
+  }
+ },[]);
+ useEffect(()=>{
+  const clean=normalizeCnpj(cnpj);
+  if(!isValidCnpj(clean))return;
+  const timer=window.setTimeout(()=>{void lookup(clean);},650);
+  return ()=>window.clearTimeout(timer);
+ },[cnpj,lookup]);
+ useEffect(()=>()=>{lookupSeq.current++;lookupController.current?.abort();},[]);
+ const consult=(event:React.FormEvent)=>{
+  event.preventDefault();
+  const clean=normalizeCnpj(cnpj);
+  if(!isValidCnpj(clean)){setError('Informe um CNPJ válido, com 14 caracteres.');return;}
+  lastFetchedCnpj.current='';void lookup(clean);
  };
  const copySummary=()=>{
   if(!result)return;
   const data=[
    'MOTYQ IQ · SIMULAÇÃO DIDÁTICA CBS 2027',
    company?'Empresa: '+company.razao_social+' · CNPJ '+company.cnpj:'Origem: '+labels[seller],
-   'Origem tributária confirmada manualmente: '+labels[seller],
+   'Cenário fiscal selecionado (pendente de validação): '+labels[seller],
    'Venda: '+fmt(n(sale)),'Compra: '+fmt(n(purchase)),
    'CBS demonstrativa sobre venda: '+fmt(result.saleDebit),
    'Crédito hipotético: '+fmt(result.purchaseCredit),
@@ -60,32 +83,35 @@ export default function MarketIqTaxCalculator(){
   <header className="rounded-2xl bg-[#153f51] p-5 text-white">
    <p className="text-xs font-black uppercase tracking-[.15em] text-cyan-200">MOTYQ IQ · LABORATÓRIO 2027</p>
    <h2 className="mt-1 flex items-center gap-2 text-2xl font-black"><Calculator size={25}/>Calculadora Tributária de Compra</h2>
-   <p className="mt-2 text-sm text-cyan-50">Consulte a empresa pelo CNPJ e compare a CBS estimada por origem da compra. Não altera a sugestão oficial da Mesa.</p>
+   <p className="mt-2 text-sm text-cyan-50">Digite o CNPJ para consultar automaticamente a empresa e sugerir um cenário fiscal. Não altera a sugestão oficial da Mesa.</p>
   </header>
   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
    <h3 className="flex items-center gap-2 font-black text-slate-950"><Building2 size={20}/>Quem está vendendo o carro?</h3>
-   <p className="mt-1 text-xs text-slate-600">Para pessoa física use a opção CPF, sem informar dados pessoais.</p>
+   <p className="mt-1 text-xs text-slate-600">A busca começa automaticamente após um CNPJ válido de 14 caracteres. Para pessoa física, selecione CPF sem informar dados pessoais.</p>
    <form onSubmit={consult} className="mt-4 flex flex-col gap-2 sm:flex-row">
     <label className="flex-1 text-sm font-semibold text-slate-800">CNPJ do vendedor
      <input aria-label="CNPJ do vendedor" inputMode="text" maxLength={18} autoComplete="off"
       placeholder="00.000.000/0001-00" className={field} value={cnpj}
-      onChange={e=>{setCnpj(e.target.value);setCompany(null);setSeller('unknown');setDocumented(false);setTaxParametersConfirmed(false);setError('');}}/>
+      onChange={e=>{lookupSeq.current++;lookupController.current?.abort();lookupController.current=null;inFlightCnpj.current='';lastFetchedCnpj.current='';setBusy(false);setCnpj(e.target.value);setCompany(null);setCheckedAt(null);setSeller('unknown');setDocumented(false);setTaxParametersConfirmed(false);setError('');}}/>
     </label>
-    <button disabled={busy} type="submit" className="self-end rounded-xl bg-[#0b7199] px-5 py-3 font-black text-white disabled:opacity-60"><Search size={17} className="mr-1 inline"/>{busy?'Consultando...':'Consultar CNPJ'}</button>
+    <button disabled={busy} type="submit" className="self-end rounded-xl bg-[#0b7199] px-5 py-3 font-black text-white disabled:opacity-60"><Search size={17} className="mr-1 inline"/>{busy?'Consultando...':'Consultar novamente'}</button>
    </form>
+   {busy&&<p role="status" className="mt-3 text-sm font-semibold text-cyan-800">Pesquisando empresa e enquadramento cadastral…</p>}
    {error&&<p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
    {company&&<div className="mt-4 rounded-xl border border-cyan-200 bg-cyan-50 p-4">
     <p className="font-black text-slate-950">{company.razao_social}</p>
     {company.nome_fantasia&&<p className="text-sm text-slate-800">{company.nome_fantasia}</p>}
     <p className="mt-2 text-sm text-slate-800">{company.municipio||'Cidade não informada'}{company.uf?' / '+company.uf:''} · Situação: {company.descricao_situacao_cadastral||'não informada'}</p>
     <p className="mt-1 text-xs text-slate-700">MEI: {company.opcao_pelo_mei===null||company.opcao_pelo_mei===undefined?'não informado':company.opcao_pelo_mei?'sim':'não'} · Simples: {company.opcao_pelo_simples===null||company.opcao_pelo_simples===undefined?'não informado':company.opcao_pelo_simples?'sim':'não'}</p>
-    <p className="mt-2 text-xs text-slate-700">Dados secundários: BrasilAPI. Enquadramento de 2027, opção de CBS fora do DAS e documentos exigem confirmação na Receita e com a contabilidade.</p>
+    <p className="mt-2 text-xs text-slate-700">Consulta pública automática (BrasilAPI){checkedAt?' em '+new Date(checkedAt).toLocaleString('pt-BR'):''}. Sugestão de regime preenchida abaixo: confirme a opção de IBS/CBS em 2027 e a documentação fiscal antes de usar os valores.</p>
+    {company.descricao_situacao_cadastral&&company.descricao_situacao_cadastral.toUpperCase()!=='ATIVA'&&<p className="mt-2 text-sm font-bold text-amber-900">Situação cadastral não ativa. Enquadramento fiscal exige análise manual.</p>}
+    {(company.opcao_pelo_mei==null||company.opcao_pelo_simples==null)&&<p className="mt-2 text-sm font-bold text-amber-900">Consulta sem todos os indicadores de Simples/MEI. O MOTYQ não presume enquadramento.</p>}
    </div>}
    <div className="mt-4 flex flex-wrap gap-4 text-xs font-bold">
     <a className="inline-flex items-center gap-1 text-cyan-800 underline" href="https://www.gov.br/pt-br/servicos/consultar-cadastro-nacional-de-pessoas-juridicas" target="_blank" rel="noopener noreferrer">Confirmar CNPJ na Receita <ExternalLink size={13}/></a>
     <a className="inline-flex items-center gap-1 text-cyan-800 underline" href="https://www8.receita.fazenda.gov.br/simplesnacional/aplicacoes.aspx?id=21" target="_blank" rel="noopener noreferrer">Consultar optante Simples <ExternalLink size={13}/></a>
    </div>
-   <label className="mt-4 block text-sm font-semibold text-slate-800">Origem fiscal do vendedor (confirme antes de calcular)
+   <label className="mt-4 block text-sm font-semibold text-slate-800">Origem fiscal sugerida pelo CNPJ (confirme antes de calcular)
     <select className={field} value={seller} onChange={e=>{setSeller(e.target.value as SellerTaxProfile);setDocumented(false);}}>
      {Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}
     </select>
