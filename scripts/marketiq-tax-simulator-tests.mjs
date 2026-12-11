@@ -23,7 +23,17 @@ assert.equal(calc.isValidCnpj('11.222.333/0001-81'),true);
 assert.equal(calc.isValidCnpj('11.222.333/0001-82'),false);
 assert.equal(calc.isValidCnpj('00.000.000/0000-00'),false);
 assert.equal(calc.normalizeCnpj(' 11.222.333/0001-81 '),'11222333000181');
+assert.equal(calc.classifySellerFromCnpj({cnpj:'11222333000181',razao_social:'Empresa A',descricao_situacao_cadastral:'ATIVA',opcao_pelo_mei:true,opcao_pelo_simples:true}),'mei');
+assert.equal(calc.classifySellerFromCnpj({cnpj:'11222333000181',razao_social:'Empresa B',descricao_situacao_cadastral:'ATIVA',opcao_pelo_mei:false,opcao_pelo_simples:true}),'simples');
+assert.equal(calc.classifySellerFromCnpj({cnpj:'11222333000181',razao_social:'Empresa C',descricao_situacao_cadastral:'ATIVA',opcao_pelo_mei:false,opcao_pelo_simples:false}),'regular');
+assert.equal(calc.classifySellerFromCnpj({cnpj:'11222333000181',razao_social:'Empresa D',descricao_situacao_cadastral:'ATIVA',opcao_pelo_mei:null,opcao_pelo_simples:false}),'unknown');
+assert.equal(calc.classifySellerFromCnpj({cnpj:'11222333000181',razao_social:'Empresa E',descricao_situacao_cadastral:'INAPTA',opcao_pelo_mei:false,opcao_pelo_simples:false}),'unknown');
 const component=readFileSync('components/MarketIqTaxCalculator.tsx','utf8');
+assert.ok(component.includes("window.setTimeout(()=>{void lookup(clean);},650)"),'A consulta precisa ser automática ao completar o CNPJ');
+assert.ok(component.includes("lastFetchedCnpj.current===clean"),'Evitar consultas duplicadas');
+assert.ok(component.includes("id!==lookupSeq.current"),'Evitar resposta atrasada de CNPJ anterior');
+assert.ok(component.includes("setSeller(classifySellerFromCnpj(body))"),'Preencher cenário após consulta');
+
 const frontend=ts.transpileModule(component,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});
 const componentErrors=(frontend.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error);
 assert.equal(componentErrors.length,0,'UI deve ser parseável: '+componentErrors.map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')+' (posição '+d.start+')').join(' | '));
