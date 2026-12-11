@@ -63,3 +63,13 @@ export type CnpjPublicData={
  municipio?:string;uf?:string;descricao_situacao_cadastral?:string;
  opcao_pelo_mei?:boolean|null;opcao_pelo_simples?:boolean|null;
 };
+
+/** Sugestão inicial da origem. 'regular' indica apenas não optante; não certifica IBS/CBS. */
+export function classifySellerFromCnpj(data:CnpjPublicData):SellerTaxProfile {
+ const status=(data.descricao_situacao_cadastral||'').trim().toUpperCase();
+ if(status&&status!=='ATIVA')return 'unknown';
+ if(data.opcao_pelo_mei===true)return 'mei';
+ if(data.opcao_pelo_simples===true)return 'simples';
+ if(data.opcao_pelo_simples===false&&data.opcao_pelo_mei===false)return 'regular';
+ return 'unknown';
+}
