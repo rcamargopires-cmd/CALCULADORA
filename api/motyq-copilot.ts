@@ -61,7 +61,15 @@ export default async function handler(req:any,res:any){
    approvedValue:v.approvedValue==null?null:Number(v.approvedValue),
    date:safe(v.date,16),repasse:Boolean(v.repasse)
   }));
+  const extracted=raw.extracted&&typeof raw.extracted==='object'?{
+   brand:safe(raw.extracted.brand,50),model:safe(raw.extracted.model,150),
+   yearManufacture:safe(raw.extracted.yearManufacture,4),yearModel:safe(raw.extracted.yearModel,4),
+   plate:safe(raw.extracted.plate,8),km:Number(raw.extracted.km)||null,
+   fipeReference:Number(raw.extracted.fipeReference)||null,
+   repairTotal:Number(raw.extracted.repairTotal)||null
+  }:null;
   const context={
+   extracted,
    stockAvailable:raw.stockAvailable===true,stockShared:raw.stockShared===true,
    stockDate:safe(raw.stockDate,12),stockMatchCount:Math.max(0,Math.min(10000,Number(raw.stockMatchCount)||0)),
    stock,history
