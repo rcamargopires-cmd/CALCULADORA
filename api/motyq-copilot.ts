@@ -42,7 +42,7 @@ export default async function handler(req:any,res:any){
   if(!desk||String(profile.companyId||'abrao-reze')!=='abrao-reze')
    return res.status(403).json({error:'Acesso restrito à mesa de precificação.'});
   const body=req.body||{};
-  if(body.companyId!==profile.companyId)return res.status(403).json({error:'Empresa incorreta.'});
+  if(body.companyId!==String(profile.companyId||'abrao-reze'))return res.status(403).json({error:'Empresa incorreta.'});
   const image=body.image;
   const base64=safe(image?.imageBase64,2500000),mime=safe(image?.mimeType,50);
   if(image&&(!['image/jpeg','image/png','image/webp'].includes(mime)||base64.length<200||base64.length>2450000||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)))
