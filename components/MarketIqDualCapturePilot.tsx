@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {readExpressPrintLocally,readVehicleDocumentLocally} from '../services/marketIqExpressBrowserOcr';
 import {assessExpressCommercial, type ExpressVehicleExtract,type ExpressAssessment} from '../services/marketIqExpress';
 
@@ -24,12 +24,42 @@ const cnpjValid=(s:string)=>{
 const field='w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950';
 export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
  const [doc,setDoc]=useState<File|null>(null),[auto,setAuto]=useState<File|null>(null);
+ const documentPasteRef=useRef<HTMLDivElement>(null),autoPasteRef=useRef<HTMLDivElement>(null);
+ const [docPreview,setDocPreview]=useState(''),[autoPreview,setAutoPreview]=useState('');
+ useEffect(()=>{
+  if(!doc){setDocPreview('');return;}
+  const src=URL.createObjectURL(doc);setDocPreview(src);
+  return ()=>URL.revokeObjectURL(src);
+ },[doc]);
+ useEffect(()=>{
+  if(!auto){setAutoPreview('');return;}
+  const src=URL.createObjectURL(auto);setAutoPreview(src);
+  return ()=>URL.revokeObjectURL(src);
+ },[auto]);
  const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
  const [cpf,setCpf]=useState(''),[cnpj,setCnpj]=useState(''),[docPlate,setDocPlate]=useState('');
  const [vehicle,setVehicle]=useState<ExpressVehicleExtract|null>(null),[company,setCompany]=useState<Company|null>(null);
  const [consulted,setConsulted]=useState(false),[origin,setOrigin]=useState<Origin|'unknown'>('unknown');
  const [confirmed,setConfirmed]=useState(false),[checkedFiscal,setCheckedFiscal]=useState(false);
  const resetVerification=()=>{setCompany(null);setConsulted(false);setOrigin('unknown');setConfirmed(false);setCheckedFiscal(false);};
+ const acceptImage=(file:File|undefined,kind:'document'|'auto')=>{
+  if(!file)return;
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)){setError('Use uma captura de tela em PNG, JPG ou WebP.');return;}
+  if(file.size>12*1024*1024){setError('Imagem muito grande. Faça uma captura menor que 12 MB.');return;}
+  setError('');setStatus('');setVehicle(null);resetVerification();
+  if(kind==='document'){setDoc(file);setCpf('');setCnpj('');setDocPlate('');}
+  else setAuto(file);
+ };
+ const pasteImage=(event:React.ClipboardEvent<HTMLDivElement>,kind:'document'|'auto')=>{
+  const item=Array.from(event.clipboardData.items).find(x=>x.type.startsWith('image/'));
+  const file=item?.getAsFile()||Array.from(event.clipboardData.files).find(x=>x.type.startsWith('image/'));
+  event.preventDefault();
+  if(file)acceptImage(file,kind);
+  else setError('A área de transferência não contém um print. Capture a tela com Win + Shift + S e cole novamente com Ctrl + V.');
+ };
+ const dropImage=(event:React.DragEvent<HTMLDivElement>,kind:'document'|'auto')=>{
+  event.preventDefault();acceptImage(Array.from(event.dataTransfer.files).find(x=>x.type.startsWith('image/')),kind);
+ };
  const read=async()=>{
   if(!doc||!auto||busy)return;
   setBusy(true);setError('');setVehicle(null);setStatus('Preparando documentos…');resetVerification();
@@ -81,12 +111,37 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
    </header>
    <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
     <p className="rounded-lg bg-cyan-50 p-3 text-xs text-cyan-950">O texto das duas imagens é lido no seu navegador. As imagens não são guardadas nem enviadas ao servidor MOTYQ. Somente o CNPJ digitado/extraído é enviado à consulta pública de empresas.</p>
-    <label className="block text-sm font-bold">1. Print do DUT, CRLV ou documento do carro
-     <input type="file" accept="image/png,image/jpeg,image/webp" className={field+' mt-1'} onChange={e=>{setDoc(e.target.files?.[0]||null);setVehicle(null);resetVerification();}}/>
-    </label>
-    <label className="block text-sm font-bold">2. Print do Auto Avaliar
-     <input type="file" accept="image/png,image/jpeg,image/webp" className={field+' mt-1'} onChange={e=>{setAuto(e.target.files?.[0]||null);setVehicle(null);resetVerification();}}/>
-    </label>
+    <p className="rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm font-semibold text-cyan-950">
+     Sem salvar arquivos: no documento ou no Auto Avaliar, pressione <strong>Win + Shift + S</strong>, selecione a área, volte aqui, clique no campo correspondente e pressione <strong>Ctrl + V</strong>.
+    </p>
+    <section className="space-y-2">
+     <h3 className="text-sm font-black">1. Documento do veículo (DUT / CRLV)</h3>
+     <div ref={documentPasteRef} tabIndex={0} role="button" aria-label="Colar print do documento do veículo" onClick={()=>documentPasteRef.current?.focus()}
+      onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();documentPasteRef.current?.focus();}}}
+      onPaste={e=>pasteImage(e,'document')} onDragOver={e=>e.preventDefault()} onDrop={e=>dropImage(e,'document')}
+      className="flex min-h-32 cursor-text flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-cyan-500 bg-cyan-50 p-4 text-center outline-none focus-visible:ring-4 focus-visible:ring-cyan-400">
+      {docPreview?<img src={docPreview} alt="Prévia do documento colado" className="max-h-36 max-w-full rounded object-contain"/>:<span className="text-2xl" aria-hidden="true">📋</span>}
+      <strong className="text-sm text-cyan-950">{doc?'Documento recebido! Clique e cole outro para substituir.':'Clique aqui e pressione Ctrl + V para colar o documento'}</strong>
+      <span className="text-xs text-cyan-800">Também aceita arrastar um print para esta área.</span>
+     </div>
+     <label className="inline-block cursor-pointer text-xs font-semibold text-slate-600 underline">Ou escolher uma imagem (opcional)
+      <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e=>{acceptImage(e.target.files?.[0],'document');e.currentTarget.value='';}}/>
+     </label>
+    </section>
+    <section className="space-y-2">
+     <h3 className="text-sm font-black">2. Tela do Auto Avaliar</h3>
+     <div ref={autoPasteRef} tabIndex={0} role="button" aria-label="Colar print do Auto Avaliar" onClick={()=>autoPasteRef.current?.focus()}
+      onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();autoPasteRef.current?.focus();}}}
+      onPaste={e=>pasteImage(e,'auto')} onDragOver={e=>e.preventDefault()} onDrop={e=>dropImage(e,'auto')}
+      className="flex min-h-32 cursor-text flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-cyan-500 bg-cyan-50 p-4 text-center outline-none focus-visible:ring-4 focus-visible:ring-cyan-400">
+      {autoPreview?<img src={autoPreview} alt="Prévia do Auto Avaliar colada" className="max-h-36 max-w-full rounded object-contain"/>:<span className="text-2xl" aria-hidden="true">📋</span>}
+      <strong className="text-sm text-cyan-950">{auto?'Auto Avaliar recebido! Clique e cole outro para substituir.':'Clique aqui e pressione Ctrl + V para colar o Auto Avaliar'}</strong>
+      <span className="text-xs text-cyan-800">Você pode copiar a tela sem criar ou guardar arquivo.</span>
+     </div>
+     <label className="inline-block cursor-pointer text-xs font-semibold text-slate-600 underline">Ou escolher uma imagem (opcional)
+      <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e=>{acceptImage(e.target.files?.[0],'auto');e.currentTarget.value='';}}/>
+     </label>
+    </section>
     <button type="button" disabled={!doc||!auto||busy} onClick={()=>void read()} className="rounded-xl bg-cyan-800 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{busy?'Lendo…':'Ler os dois prints'}</button>
     {status&&<p role="status" className="text-sm text-cyan-800">{status}</p>}
     {error&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
