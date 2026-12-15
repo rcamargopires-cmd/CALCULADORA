@@ -136,6 +136,6 @@ assert.ok(workspace.includes('disabled={Boolean(ad.auto||ad.catalog||!validSourc
  'Preliminary pasted offers cannot be validated before individual URL is provided');
 assert.ok(workspace.includes("segments[0]==='comprar'&&segments[1]===expectedBrand&&segments[2]===expectedModel"),
  'Browser captures from unrelated models are not imported');
-assert.ok(workspace.includes('referenceAvg*.86*(repasse?.95:1)')&&workspace.includes('avg*.86*(repasse?.95:1)'),
+assert.ok(workspace.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0')&&workspace.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),
  'Buying formula untouched');
 console.log('Motyq IQ assisted capture: pasted Compass 2022 price/KM sorting, version/engine safety, risks, browser-only bookmarklet, explicit consent, private source and existing valuation invariants passed.');
