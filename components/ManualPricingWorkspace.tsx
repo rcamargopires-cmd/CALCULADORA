@@ -11,7 +11,8 @@ import {House,Menu,Search} from 'lucide-react';
 import MarketIqMobileExperience from './MarketIqMobileExperience';
 import MarketIqDesktopVoiceSearch from './MarketIqDesktopVoiceSearch';
 import MotyqVoiceConversation from './MotyqVoiceConversation';
-import MotyqCopilotChat from './MotyqCopilotChat';
+import ModuleErrorBoundary from './ModuleErrorBoundary';
+const MotyqCopilotChat=React.lazy(()=>import('./MotyqCopilotChat'));
 import MarketIqLearningPanel from './MarketIqLearningPanel';
 import MarketIqMonthlyArchivePanel from './MarketIqMonthlyArchivePanel';
 import MarketIqDealerRadarPanel from './MarketIqDealerRadarPanel';
@@ -1046,8 +1047,16 @@ export default function ManualPricingWorkspace({user}:{user:User}){
       <span className="mt-1 block text-xs text-cyan-100">Envie texto, foto ou áudio · Análise com estoque e histórico</span></span>
      <span aria-hidden="true" className="text-xl">→</span>
     </button>:
-    <MotyqCopilotChat companyId={dealerCompanyId} history={saved} snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
-     stockShared={radarCloudState==='shared'} onClose={()=>setCopilotOpen(false)}/>}
+    <ModuleErrorBoundary name="MOTYQ COPILOT" fallback={
+     <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-slate-900">
+      <p className="font-bold">O chat apresentou uma falha. O restante do MOTYQ continua disponível.</p>
+      <button type="button" onClick={()=>setCopilotOpen(false)} className="mt-2 rounded-lg bg-[#10364a] px-3 py-2 font-semibold text-white">Voltar ao início</button>
+     </div>}>
+     <React.Suspense fallback={<p className="rounded-xl bg-white p-4 text-sm text-slate-700">Abrindo o Copilot…</p>}>
+      <MotyqCopilotChat companyId={dealerCompanyId} history={saved||[]} snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
+       stockShared={radarCloudState==='shared'} onClose={()=>setCopilotOpen(false)}/>
+     </React.Suspense>
+    </ModuleErrorBoundary>}
   </section>
   {voiceOwner&&<section aria-label="MOTYQ Voice" className="space-y-3">
    {!voiceConversationOpen?
