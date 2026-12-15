@@ -361,3 +361,47 @@ export async function readVehicleDocumentLocally(file:File,onStatus:(status:stri
   throw new Error('Não foi possível reconhecer o texto. Recorte a área do proprietário ou digite o CPF/CNPJ na conferência.');
  return [initial,additional].filter(Boolean).join('\\n').slice(0,24000);
 }
+
+/** The owner-only clipboard crop is often 350-600px wide and low contrast.
+ * Use an enlarged, greyscale pass in addition to the usual local OCR.
+ * All pixels remain in memory on the user's browser.
+ */
+export async function readOwnerNumberCropLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
+ const first=await readVehicleDocumentLocally(file,onStatus);
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();
+  await new Promise<void>((resolve,reject)=>{
+   img.onload=()=>resolve();
+   img.onerror=()=>reject(new Error('Não foi possível abrir o recorte do proprietário.'));
+   img.src=url;
+  });
+  const scale=Math.min(5,2400/Math.max(img.naturalWidth,1));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.round(img.naturalWidth*scale);
+  canvas.height=Math.round(img.naturalHeight*scale);
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return first;
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+  for(let i=0;i<pixels.data.length;i+=4){
+   const gray=Math.round(pixels.data[i]*.299+pixels.data[i+1]*.587+pixels.data[i+2]*.114);
+   const contrast=Math.max(0,Math.min(255,Math.round((gray-130)*1.6+130)));
+   pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=contrast;
+  }
+  ctx.putImageData(pixels,0,0);
+  onStatus('Conferindo CPF/CNPJ com contraste ampliado…');
+  const worker=await getWorker(onStatus);
+  let changed=false;
+  try{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});changed=true;}
+  catch{/* Default mode remains available. */}
+  try{
+   const improved=await worker.recognize(canvas.toDataURL('image/png'));
+   return [first,improved.data.text||''].filter(Boolean).join('\n');
+  }finally{
+   if(changed)await worker.setParameters({tessedit_pageseg_mode:'3',tessedit_char_whitelist:''}).catch(()=>{});
+  }
+ }catch{return first;}
+ finally{URL.revokeObjectURL(url);}
+}
