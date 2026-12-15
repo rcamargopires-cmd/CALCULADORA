@@ -472,6 +472,63 @@ export default async function handler(req: any, res: any) {
       return res.status(503).json({error:'stock_cloud_temporarily_unavailable'});
     }
   }
+  if(String(req.query?.action||'')==='iq-chat'){
+    res.setHeader('Cache-Control','no-store');
+    if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});
+    try{
+      const actor=await managementActor(req);
+      if(!actor||actor.status!=='active'||!(
+        roleOf(actor)==='admin'||roleOf(actor)==='manager'||roleOf(actor)==='pricing'||
+        actor.pricingDeskAccess===true||actor.pricingDeskOnly===true
+      ))return res.status(403).json({error:'Conversa restrita a usuários autorizados da Mesa.'});
+      const key=process.env.GEMINI_API_KEY;
+      if(!key)return res.status(503).json({error:'A IA do MOTYQ não está configurada no servidor.'});
+      if(JSON.stringify(req.body||{}).length>18000)return res.status(413).json({error:'Mensagem muito grande.'});
+      const v=req.body?.vehicle||{};
+      const clean=(value:any,max=120)=>String(value??'').slice(0,max);
+      const vehicle={
+        brand:clean(v.brand,60),model:clean(v.model,140),
+        yearManufacture:clean(v.yearManufacture,4),yearModel:clean(v.yearModel,4),
+        km:Number.isFinite(Number(v.km))?Number(v.km):null,
+        fipeReference:Number.isFinite(Number(v.fipeReference))?Number(v.fipeReference):null,
+        conditionScore:Number.isFinite(Number(v.conditionScore))?Number(v.conditionScore):null,
+        repairTotal:Number.isFinite(Number(v.repairTotal))?Number(v.repairTotal):null,
+        repairDetails:Array.isArray(v.repairDetails)?v.repairDetails.slice(0,12).map((x:any)=>clean(x,100)):[]
+      };
+      const question=clean(req.body?.question,800);
+      const history=Array.isArray(req.body?.history)?req.body.history.slice(-6).map((m:any)=>({
+        role:m.role==='assistant'?'assistant':'user',text:clean(m.text,700)
+      })):[];
+      const kind=['CPF','CNPJ'].includes(req.body?.ownerType)?req.body.ownerType:'unknown';
+      const origin=['standard','simples'].includes(req.body?.origin)?req.body.origin:'unknown';
+      // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
+      const prompt=[
+       'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
+       'Responda em português brasileiro de forma natural, objetiva e profissional. O usuário mandou prints e quer um parecer como em um chat, não um formulário.',
+       'Analise somente dados confirmados abaixo. Não finja ter pesquisado anúncios, estoque, histórico de compras ou FIPE atual.',
+       'A FIPE extraída do print é apenas secundária; menor anúncio comparável válido Webmotors SP é referência principal, mas NÃO está disponível nesta conversa.',
+       'Para cotação futura, excluir locadoras, leilão, sinistro, blindados, anúncios vencidos e versões/anos incomparáveis.',
+       'Não invente menor preço de mercado, teto de compra, disponibilidade ou valor pago. Quando não houver anúncios verificados, explique objetivamente que faltam referências para definir o teto.',
+       'Taxas fiscais operacionais da Mesa: CPF pessoa física ou PJ fora do Simples 18%; PJ Simples 26%, somente após confirmação oficial.',
+       'Não classificar uma PJ sem consulta oficial do Simples. Não afirmar confirmação fiscal se o status estiver pendente.',
+       'Transmissão não inclui documentos do proprietário. Não solicite CPF em texto nem repita informações pessoais.',
+       'Carros com câmbio automatizado problemático e KM muito alta exigem avaliação conservadora de repasse; não faça afirmações categóricas sobre o câmbio sem identificá-lo.',
+       'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
+       'Sem acesso à internet em tempo real nesta chamada. Não diga que consultou anúncios.',
+       'Veículo: '+JSON.stringify(vehicle),
+       'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
+       'Conversa recente: '+JSON.stringify(history),
+       'Mensagem atual: '+question,
+       'Responda com no máximo 250 palavras, a menos que o usuário peça detalhes.'
+      ].join('\n');
+      const ai=new GoogleGenAI({apiKey:key});
+      const result=await ai.models.generateContent({model:'gemini-2.5-flash',contents:prompt});
+      return res.status(200).json({text:String(result.text||'Não consegui gerar a análise agora.').slice(0,5000)});
+    }catch(e:any){
+      console.error('iq_chat_error',String(e?.message||e).slice(0,100));
+      return res.status(503).json({error:'Não foi possível gerar a resposta agora. Tente novamente.'});
+    }
+  }
   if(String(req.query?.action||'')==='iq-express-print'){
     res.setHeader('Cache-Control','no-store');
     if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});
