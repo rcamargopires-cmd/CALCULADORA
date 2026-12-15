@@ -882,4 +882,9 @@ assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Never infer CPF f
 assert.equal(tax.docNumber('CPF: 529.982.247-26','CPF',11),'','Reject invalid CPF check digits');
 assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('Ampliando a área central do documento'),'DUT is magnified on device');
 assert.ok(dual.includes("catch{setError('A imagem do documento"),'OCR error must not drop Auto Avaliar print');
+assert.ok(dual.includes('const readOwnerCrop='),'Retry CPF OCR in a dedicated crop without re-reading vehicle');
+assert.ok(dual.includes('onPaste={pasteOwnerCrop}'),'Permit pasted cropped CPF/CNPJ image');
+assert.ok(dual.includes("setVehicle({...item,brand:resolvedExpressBrand(item.brand,item.model)})"),'Model-specific brand correction is proposed in the imported vehicle');
+assert.equal(tax.docNumber('NOME\\nEXEMPLO DE PROPRIETARIO\\nCPF/CNPJ\\n270.086.878-18','CPF',11),'27008687818','Read a valid CPF on CRLV with separated label');
+assert.ok(src('services/marketIqExpressFipeHandoff.ts').includes("TIGGO"),'Distinctive Tiggo model can recover make');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');
