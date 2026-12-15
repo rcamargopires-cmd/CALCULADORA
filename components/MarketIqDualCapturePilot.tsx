@@ -14,33 +14,27 @@ const cpfValid=(s:string)=>{
   const mod=(sum*10)%11;return mod===10?0:mod;};
  return Number(d[9])===digit(9)&&Number(d[10])===digit(10);
 };
-const docNumber=(s:string,label:'CPF'|'CNPJ',n:number)=>{
- // Only a nearby explicitly labelled tax ID is accepted; never guess from
- // RENAVAM, VIN, engine number or a bare run of digits in the OCR output.
- const normalized=s.toUpperCase().replace(/[|]/g,'I').replace(/\r/g,'');
- const labels=label==='CPF'?/C\s*P\s*F(?:\s*\/\s*C\s*N\s*P\s*J)?/g:/C\s*N\s*P\s*J/g;
+const docNumber=(s:string,label:'CPF'|'CNPJ',n:number,allowUnlabelled=false)=>{
+ // Correct common OCR confusion only inside structured owner IDs.
+ const normalized=s.toUpperCase().replace(/\r/g,'').replace(/[–—]/g,'-');
  const candidates:string[]=[];
- for(const match of normalized.matchAll(labels)){
-  const following=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+125);
-  // Handles CPF/CNPJ on the next OCR line and punctuation in the number.
-  const numbers=following.match(/(?:\d[.\/\-\s]?){11,14}/g)||[];
-  for(const value of numbers){
-   const digits=onlyDigits(value);
-   if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
-  }
- }
- // OCR can reorder two columns on a CRLV: the label may be far from
- // the number. In that case accept only a uniquely formatted and checksum
- // valid ID, with an explicit CPF/CNPJ heading somewhere in the document.
- if(!candidates.length){
-  const hasHeading=label==='CPF'?/C\s*P\s*F/i.test(normalized):/C\s*N\s*P\s*J/i.test(normalized);
-  if(hasHeading){
-   const formatted=label==='CPF'?normalized.match(/\b\d{3}[., ]\d{3}[., ]\d{3}[-– ]\d{2}\b/g)||[]:
-    normalized.match(/\b\d{2}[., ]\d{3}[., ]\d{3}[\/ ]\d{4}[-– ]\d{2}\b/g)||[];
-   for(const value of formatted){
-    const digits=onlyDigits(value);
-    if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
-   }
+ const add=(raw:string)=>{
+  const digits=onlyDigits(raw.replace(/[OQ]/g,'0').replace(/[IL|]/g,'1')
+   .replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2').replace(/G/g,'6'));
+  if(digits.length===n&&(n===11?cpfValid(digits):cnpjValid(digits)))candidates.push(digits);
+ };
+ const hasHeading=(label==='CPF'?/C\s*P\s*F/i:/C\s*N\s*P\s*J/i).test(normalized);
+ const formatted=label==='CPF'?
+  /\b[0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}\s*[- ]\s*[0-9OQIL|BSZG]{2}\b/g:
+  /\b[0-9OQIL|BSZG]{2}[., ][0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}\s*[\/ ]\s*[0-9OQIL|BSZG]{4}\s*[- ]\s*[0-9OQIL|BSZG]{2}\b/g;
+ if(hasHeading||allowUnlabelled)
+  for(const match of normalized.matchAll(formatted))add(match[0]);
+ if(hasHeading){
+  const labels=label==='CPF'?/C\s*P\s*F(?:\s*\/\s*C\s*N\s*P\s*J)?/g:/C\s*N\s*P\s*J/g;
+  for(const match of normalized.matchAll(labels)){
+   const next=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+125);
+   for(const line of next.split('\n').slice(0,4))
+    for(const value of line.matchAll(/(?<![0-9A-Z])[0-9OQIL|BSZG][0-9OQIL|BSZG.\/\- ]{9,22}[0-9OQIL|BSZG](?![0-9A-Z])/g))add(value[0]);
   }
  }
  return [...new Set(candidates)].length===1?candidates[0]:'';
@@ -115,8 +109,8 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   setBusy(true);setError('');setStatus('Lendo recorte do CPF/CNPJ…');
   try{
    const text=await readVehicleDocumentLocally(file,setStatus);
-   const foundCnpj=docNumber(text,'CNPJ',14);
-   const foundCpf=docNumber(text,'CPF',11);
+   const foundCnpj=docNumber(text,'CNPJ',14,true);
+   const foundCpf=docNumber(text,'CPF',11,true);
    if(foundCnpj){setCnpj(foundCnpj);setCpf('');resetVerification();}
    else if(foundCpf){setCpf(foundCpf);setCnpj('');resetVerification();}
    else setError('Não consegui confirmar o número nesse recorte. Digite o CPF/CNPJ no campo abaixo.');
