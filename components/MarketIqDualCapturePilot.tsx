@@ -96,12 +96,32 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   }catch(e:any){setError(String(e?.message||'Não foi possível consultar o CNPJ.'));}
   finally{setBusy(false);setStatus('');}
  };
+ const updateVehicle=(change:Partial<ExpressVehicleExtract>)=>{
+  setVehicle(previous=>previous?{...previous,...change}:previous);
+  setConfirmed(false);
+ };
  const mismatch=Boolean(docPlate&&vehicle?.plate&&docPlate!==vehicle.plate);
  const isCpf=Boolean(cpf)&&!cnpj;
  const resolvedOrigin:Origin|'unknown'=isCpf?'standard':origin;
- const canApply=Boolean(vehicle&&resolvedOrigin!=='unknown'&&checkedFiscal&&confirmed&&!mismatch&&
-  (isCpf||(cnpjValid(cnpj)&&consulted&&!company?.opcao_pelo_mei&&company?.opcao_pelo_simples!==null&&company?.opcao_pelo_simples!==undefined))&&
-  vehicle.brand&&vehicle.model&&vehicle.yearModel&&vehicle.km!==null&&vehicle.plate);
+ const missingFields=vehicle?[
+  ...(!vehicle.brand.trim()?['marca']:[]),
+  ...(!vehicle.model.trim()?['modelo e versão']:[]),
+  ...(!vehicle.yearModel||!/^(19|20)\\d{2}$/.test(vehicle.yearModel)?['ano modelo']:[]),
+  ...(vehicle.km===null||!Number.isInteger(vehicle.km)||vehicle.km<0||vehicle.km>999999?['quilometragem']:[]),
+  ...(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(vehicle.plate)?['placa válida']:[])
+ ]:[];
+ const blockers=[
+  ...(missingFields.length?['Preencha ou corrija: '+missingFields.join(', ')+'.']:[]),
+  ...(mismatch?['As placas do documento e do Auto Avaliar são diferentes.']:[]),
+  ...(!cpf&&!cnpj?['Confirme o CPF ou o CNPJ do vendedor.']:[]),
+  ...(Boolean(cnpj)&&!cnpjValid(cnpj)?['CNPJ inválido.']:[]),
+  ...(Boolean(cnpj)&&(!consulted||origin==='unknown'||company?.opcao_pelo_mei===true||
+     company?.opcao_pelo_simples===null||company?.opcao_pelo_simples===undefined)?
+     ['Consulta ou confirmação do Simples Nacional pendente.']:[]),
+  ...(!checkedFiscal?['Confirme o enquadramento fiscal.']:[]),
+  ...(!confirmed?['Confira e confirme os dados do veículo e do vendedor.']:[])
+ ];
+ const canApply=Boolean(vehicle&&resolvedOrigin!=='unknown'&&blockers.length===0);
  const money=(v:number)=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
  const apply=()=>{if(!canApply||!vehicle||resolvedOrigin==='unknown')return;onApply(vehicle,assessExpressCommercial(vehicle,{demandConfirmed:false,stockZeroConfirmed:false}),resolvedOrigin);};
  return <div role="dialog" aria-modal="true" aria-label="Avaliação fiscal com dois prints" className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/80 p-2 sm:p-4">
@@ -148,9 +168,31 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
     {error&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
     {vehicle&&<section className="space-y-3 rounded-xl border border-slate-200 p-4">
      <h3 className="font-black">Conferir identificação do veículo</h3>
-     <p className="text-sm">{vehicle.brand} · {vehicle.model} · {vehicle.yearManufacture}/{vehicle.yearModel} · {vehicle.km?.toLocaleString('pt-BR')||'KM não identificada'} km</p>
+     <p className="text-sm">{vehicle.brand||'Marca pendente'} · {vehicle.model||'Modelo pendente'} · {vehicle.yearManufacture||'?'}/{vehicle.yearModel||'?'} · {vehicle.km?.toLocaleString('pt-BR')||'KM não identificada'} km</p>
+     <p className="rounded-lg bg-cyan-50 p-3 text-xs font-semibold text-cyan-950">
+      O OCR preenche o que conseguiu identificar. Corrija os campos em branco diretamente aqui, sem repetir a captura.
+     </p>
      <div className="grid gap-2 sm:grid-cols-2">
-      <label className="text-xs font-bold">Placa no Auto Avaliar<input className={field} value={vehicle.plate} maxLength={7} onChange={e=>{setVehicle(v=>v?{...v,plate:plate(e.target.value)||e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7)}:v);setConfirmed(false);}}/></label>
+      <label className="text-xs font-bold">Marca {missingFields.includes('marca')&&<span className="text-amber-700">· preencher</span>}
+       <input className={field} value={vehicle.brand} placeholder="Ex.: Volkswagen" maxLength={80}
+        onChange={e=>updateVehicle({brand:e.target.value})}/></label>
+      <label className="text-xs font-bold">Modelo e versão {missingFields.includes('modelo e versão')&&<span className="text-amber-700">· preencher</span>}
+       <input className={field} value={vehicle.model} placeholder="Ex.: Polo Highline 1.0 TSI" maxLength={140}
+        onChange={e=>updateVehicle({model:e.target.value})}/></label>
+      <label className="text-xs font-bold">Ano fabricação
+       <input className={field} value={vehicle.yearManufacture} placeholder="Ex.: 2025" inputMode="numeric" maxLength={4}
+        onChange={e=>updateVehicle({yearManufacture:e.target.value.replace(/\\D/g,'').slice(0,4)})}/></label>
+      <label className="text-xs font-bold">Ano modelo {missingFields.includes('ano modelo')&&<span className="text-amber-700">· conferir</span>}
+       <input className={field} value={vehicle.yearModel} placeholder="Ex.: 2026" inputMode="numeric" maxLength={4}
+        onChange={e=>updateVehicle({yearModel:e.target.value.replace(/\\D/g,'').slice(0,4)})}/></label>
+      <label className="text-xs font-bold">Quilometragem {missingFields.includes('quilometragem')&&<span className="text-amber-700">· conferir</span>}
+       <input className={field} type="number" min={0} max={999999} value={vehicle.km??''}
+        placeholder="Ex.: 17500" onChange={e=>{
+         const value=e.target.value;updateVehicle({km:value===''?null:Number(value)});
+        }}/></label>
+     </div>
+     <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-bold">Placa no Auto Avaliar<input className={field} value={vehicle.plate} maxLength={7} onChange={e=>updateVehicle({plate:plate(e.target.value)||e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7)})}/></label>
       <label className="text-xs font-bold">Placa no documento<input className={field} value={docPlate} maxLength={7} onChange={e=>{setDocPlate(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7));setConfirmed(false);}}/></label>
      </div>
      {mismatch&&<p role="alert" className="text-sm font-bold text-red-700">Placas divergentes. É preciso corrigir antes de transferir.</p>}
@@ -177,7 +219,10 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmei que o proprietário do documento é o vendedor fiscal desta operação, e que veículo, placa e dados estão corretos.</label>
      <p className="text-xs text-slate-600">FIPE do print: {vehicle.fipeReference?money(vehicle.fipeReference):'não identificada'}. A referência comercial de mercado e o destino showroom/repasse ainda precisam ser conferidos na Mesa.</p>
      <button type="button" disabled={!canApply||busy} onClick={apply} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-40">Transferir para precificação MOTYQ IQ</button>
-     {!canApply&&<p className="text-xs text-amber-800">A transferência exige identificação do vendedor, consulta confirmada quando há CNPJ, placas compatíveis e validação manual.</p>}
+     {!canApply&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+      <p className="font-black">Para liberar a transferência:</p>
+      <ul className="mt-1 list-disc space-y-1 pl-4">{blockers.map((message,i)=><li key={i}>{message}</li>)}</ul>
+     </div>}
     </section>}
    </main>
   </section>
