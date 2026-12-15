@@ -868,7 +868,7 @@ assert.ok(dual.includes("blockers.map((message,i)"),'The operator sees what rema
 assert.ok(dual.includes('blockers.length===0'),'No unsafe transfer while required fields are missing');
 const taxFns=dual.slice(dual.indexOf('const onlyDigits='),dual.indexOf('const field='));
 assert.ok(taxFns.includes('const docNumber='),'Tax document parser must be present');
-const taxResult=ts.transpileModule(taxFns+'\\nresult={docNumber,cpfValid,cnpjValid};',{
+const taxResult=ts.transpileModule(taxFns+'\nresult={docNumber,cpfValid,cnpjValid};',{
  compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None},reportDiagnostics:true
 });
 assert.equal((taxResult.diagnostics||[]).filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,'Tax parser transpiles');
@@ -876,8 +876,8 @@ const taxScope={result:null};
 runInNewContext(taxResult.outputText,taxScope);
 const tax=taxScope.result;
 assert.equal(tax.cpfValid('52998224725'),true,'Known valid synthetic CPF example');
-assert.equal(tax.docNumber('CPF:\\n529.982.247-25','CPF',11),'52998224725','Read labelled next-line CPF');
-assert.equal(tax.docNumber('CNPJ:\\n11.222.333/0001-81','CNPJ',14),'11222333000181','Read labelled next-line CNPJ');
+assert.equal(tax.docNumber('CPF:\n529.982.247-25','CPF',11),'52998224725','Read labelled next-line CPF');
+assert.equal(tax.docNumber('CNPJ:\n11.222.333/0001-81','CNPJ',14),'11222333000181','Read labelled next-line CNPJ');
 assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Never infer CPF from Renavam');
 assert.equal(tax.docNumber('CPF: 529.982.247-26','CPF',11),'','Reject invalid CPF check digits');
 assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('Ampliando a área central do documento'),'DUT is magnified on device');
