@@ -1,0 +1,129 @@
+import React,{useState} from 'react';
+import {readExpressPrintLocally,readVehicleDocumentLocally} from '../services/marketIqExpressBrowserOcr';
+import {assessExpressCommercial, type ExpressVehicleExtract,type ExpressAssessment} from '../services/marketIqExpress';
+
+type Origin='standard'|'simples';
+type Company={cnpj?:string;razao_social?:string;opcao_pelo_simples?:boolean|null;opcao_pelo_mei?:boolean|null;descricao_situacao_cadastral?:string};
+type Props={onClose:()=>void;onApply:(vehicle:ExpressVehicleExtract,assessment:ExpressAssessment,origin:Origin)=>void};
+const onlyDigits=(s:string)=>s.replace(/\D/g,'');
+const plate=(s:string)=>(s.toUpperCase().match(/\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\b/)||[])[0]||'';
+const docNumber=(s:string,label:string,n:number)=>{
+ // Read only an explicitly labelled CPF/CNPJ. Never infer from RENAVAM or chassi.
+ const clean=s.replace(/[ \t]+/g,' ').replace(/\r/g,'');
+ const re=new RegExp(label+'[^\\d\\n]{0,35}([\\d.\\/\\-\\s]{'+n+','+(n+9)+'})','i');
+ const match=clean.match(re);
+ const digits=onlyDigits(match?.[1]||'');
+ return digits.length===n?digits:'';
+};
+const cnpjValid=(s:string)=>{
+ const d=onlyDigits(s);if(d.length!==14||/^(\d)\1+$/.test(d))return false;
+ const check=(at:number)=>{const part=d.slice(0,at);const w=at===12?[5,4,3,2,9,8,7,6,5,4,3,2]:[6,5,4,3,2,9,8,7,6,5,4,3,2];
+  const rest=part.split('').reduce((n,v,i)=>n+Number(v)*w[i],0)%11;return Number(d[at])===(rest<2?0:11-rest);};
+ return check(12)&&check(13);
+};
+const field='w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950';
+export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
+ const [doc,setDoc]=useState<File|null>(null),[auto,setAuto]=useState<File|null>(null);
+ const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
+ const [cpf,setCpf]=useState(''),[cnpj,setCnpj]=useState(''),[docPlate,setDocPlate]=useState('');
+ const [vehicle,setVehicle]=useState<ExpressVehicleExtract|null>(null),[company,setCompany]=useState<Company|null>(null);
+ const [consulted,setConsulted]=useState(false),[origin,setOrigin]=useState<Origin|'unknown'>('unknown');
+ const [confirmed,setConfirmed]=useState(false),[checkedFiscal,setCheckedFiscal]=useState(false);
+ const resetVerification=()=>{setCompany(null);setConsulted(false);setOrigin('unknown');setConfirmed(false);setCheckedFiscal(false);};
+ const read=async()=>{
+  if(!doc||!auto||busy)return;
+  setBusy(true);setError('');setVehicle(null);setStatus('Preparando documentos…');resetVerification();
+  try{
+   const text=await readVehicleDocumentLocally(doc,setStatus);
+   const foundCnpj=docNumber(text,'CNPJ',14);
+   const foundCpf=docNumber(text,'CPF',11);
+   const foundPlate=plate(text);
+   setCnpj(foundCnpj);setCpf(foundCpf);setDocPlate(foundPlate);
+   setStatus('Lendo os dados do Auto Avaliar…');
+   const item=await readExpressPrintLocally(auto,setStatus);
+   setVehicle(item);
+   if(!foundCnpj&&!foundCpf)setError('O documento não apresentou CPF/CNPJ legível. Confira e preencha o número manualmente.');
+   if(foundPlate&&item.plate&&foundPlate!==item.plate)setError('A placa do documento não coincide com a placa do Auto Avaliar. Confira os dois prints.');
+  }catch(e:any){setError(String(e?.message||'Falha na leitura das imagens.'));}
+  finally{setBusy(false);setStatus('');}
+ };
+ const lookup=async()=>{
+  const value=onlyDigits(cnpj);setError('');resetVerification();
+  if(!cnpjValid(value)){setError('CNPJ inválido. Confira os 14 dígitos antes da consulta.');return;}
+  setBusy(true);setStatus('Consultando a situação do CNPJ…');
+  try{
+   const response=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+value,{cache:'no-store'});
+   if(!response.ok)throw new Error('Consulta indisponível. Confirme no portal oficial do Simples Nacional.');
+   const data:Company=await response.json();
+   if(onlyDigits(data.cnpj||'')!==value)throw new Error('CNPJ retornado não corresponde ao documento.');
+   setCompany(data);setConsulted(true);
+   if(data.opcao_pelo_mei===true){
+    setOrigin('unknown');
+    setError('MEI identificado: confirme com o fiscal o percentual aplicável antes de prosseguir.');
+   }else if(data.opcao_pelo_simples===true)setOrigin('simples');
+   else if(data.opcao_pelo_simples===false)setOrigin('standard');
+   else setError('A consulta não confirmou a opção pelo Simples. Verifique no portal oficial.');
+  }catch(e:any){setError(String(e?.message||'Não foi possível consultar o CNPJ.'));}
+  finally{setBusy(false);setStatus('');}
+ };
+ const mismatch=Boolean(docPlate&&vehicle?.plate&&docPlate!==vehicle.plate);
+ const isCpf=Boolean(cpf)&&!cnpj;
+ const canApply=Boolean(vehicle&&origin!=='unknown'&&checkedFiscal&&confirmed&&!mismatch&&
+  (isCpf||(cnpjValid(cnpj)&&consulted&&!company?.opcao_pelo_mei&&company?.opcao_pelo_simples!==null&&company?.opcao_pelo_simples!==undefined))&&
+  vehicle.brand&&vehicle.model&&vehicle.yearModel&&vehicle.km!==null&&vehicle.plate);
+ const money=(v:number)=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
+ const apply=()=>{if(!canApply||!vehicle||origin==='unknown')return;onApply(vehicle,assessExpressCommercial(vehicle,{demandConfirmed:false,stockZeroConfirmed:false}),origin);};
+ return <div role="dialog" aria-modal="true" aria-label="Avaliação fiscal com dois prints" className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/80 p-2 sm:p-4">
+  <section className="flex max-h-[96vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-slate-950">
+   <header className="flex items-start justify-between bg-[#153f51] p-4 text-white">
+    <div><p className="text-xs font-black text-cyan-200">MOTYQ IQ · PILOTO</p><h2 className="mt-1 text-xl font-black">Avaliação com dois prints</h2><p className="mt-1 text-xs text-slate-200">Documento do veículo + tela do Auto Avaliar</p></div>
+    <button type="button" onClick={onClose} className="rounded-lg border border-white/50 px-3 py-2 text-sm">Fechar</button>
+   </header>
+   <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <p className="rounded-lg bg-cyan-50 p-3 text-xs text-cyan-950">O texto das duas imagens é lido no seu navegador. As imagens não são guardadas nem enviadas ao servidor MOTYQ. Somente o CNPJ digitado/extraído é enviado à consulta pública de empresas.</p>
+    <label className="block text-sm font-bold">1. Print do DUT, CRLV ou documento do carro
+     <input type="file" accept="image/png,image/jpeg,image/webp" className={field+' mt-1'} onChange={e=>{setDoc(e.target.files?.[0]||null);setVehicle(null);resetVerification();}}/>
+    </label>
+    <label className="block text-sm font-bold">2. Print do Auto Avaliar
+     <input type="file" accept="image/png,image/jpeg,image/webp" className={field+' mt-1'} onChange={e=>{setAuto(e.target.files?.[0]||null);setVehicle(null);resetVerification();}}/>
+    </label>
+    <button type="button" disabled={!doc||!auto||busy} onClick={()=>void read()} className="rounded-xl bg-cyan-800 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{busy?'Lendo…':'Ler os dois prints'}</button>
+    {status&&<p role="status" className="text-sm text-cyan-800">{status}</p>}
+    {error&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
+    {vehicle&&<section className="space-y-3 rounded-xl border border-slate-200 p-4">
+     <h3 className="font-black">Conferir identificação do veículo</h3>
+     <p className="text-sm">{vehicle.brand} · {vehicle.model} · {vehicle.yearManufacture}/{vehicle.yearModel} · {vehicle.km?.toLocaleString('pt-BR')||'KM não identificada'} km</p>
+     <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-bold">Placa no Auto Avaliar<input className={field} value={vehicle.plate} maxLength={7} onChange={e=>{setVehicle(v=>v?{...v,plate:plate(e.target.value)||e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7)}:v);setConfirmed(false);}}/></label>
+      <label className="text-xs font-bold">Placa no documento<input className={field} value={docPlate} maxLength={7} onChange={e=>{setDocPlate(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7));setConfirmed(false);}}/></label>
+     </div>
+     {mismatch&&<p role="alert" className="text-sm font-bold text-red-700">Placas divergentes. É preciso corrigir antes de transferir.</p>}
+     <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-bold">CPF do proprietário (somente local)<input className={field} inputMode="numeric" value={cpf} onChange={e=>{setCpf(onlyDigits(e.target.value).slice(0,11));setCnpj('');resetVerification();}}/></label>
+      <label className="text-xs font-bold">CNPJ do proprietário<input className={field} inputMode="numeric" value={cnpj} onChange={e=>{setCnpj(onlyDigits(e.target.value).slice(0,14));setCpf('');resetVerification();}}/></label>
+     </div>
+     {isCpf?<p className="rounded-lg bg-cyan-50 p-3 text-sm">Pessoa física: desconto de 18% pela regra informada pela Mesa.</p>:
+      <button type="button" disabled={busy||!cnpjValid(cnpj)} onClick={()=>void lookup()} className="rounded-lg bg-[#153f51] px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Consultar CNPJ e Simples Nacional</button>}
+     {company&&<div className="rounded-lg bg-slate-100 p-3 text-sm">
+      <p className="font-bold">{company.razao_social||'Empresa sem razão social'}</p>
+      <p>Situação: {company.descricao_situacao_cadastral||'Não informada'}</p>
+      <p>Simples Nacional: {company.opcao_pelo_simples===true?'SIM':company.opcao_pelo_simples===false?'NÃO':'NÃO CONFIRMADO'}</p>
+      <p>MEI: {company.opcao_pelo_mei===true?'SIM':company.opcao_pelo_mei===false?'NÃO':'NÃO CONFIRMADO'}</p>
+     </div>}
+     <a className="block text-xs font-semibold text-cyan-800 underline" target="_blank" rel="noopener noreferrer" href="https://www8.receita.fazenda.gov.br/SimplesNacional/aplicacoes.aspx?id=21">Conferir situação no portal oficial do Simples</a>
+     {isCpf?<p className="text-xs text-slate-700">Regra aplicada: pessoa física, 18%.</p>:<p className="text-xs text-slate-700">A consulta pública é indicativa. Não substitui a conferência fiscal do vendedor efetivo.</p>}
+     <label className="block text-sm font-bold">Desconto da mesa
+      <select className={field} value={isCpf?'standard':origin} disabled={isCpf||!consulted} onChange={e=>{setOrigin(e.target.value as Origin|'unknown');setConfirmed(false);}}>
+       <option value="unknown">Aguardando validação</option><option value="standard">18% · PF/PJ fora do Simples</option><option value="simples">26% · PJ Simples Nacional</option>
+      </select>
+     </label>
+     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={checkedFiscal} onChange={e=>setCheckedFiscal(e.target.checked)}/>Confirmei o enquadramento no portal fiscal e não há divergências.</label>
+     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmei que o proprietário do documento é o vendedor fiscal desta operação, e que veículo, placa e dados estão corretos.</label>
+     <p className="text-xs text-slate-600">FIPE do print: {vehicle.fipeReference?money(vehicle.fipeReference):'não identificada'}. A referência comercial de mercado e o destino showroom/repasse ainda precisam ser conferidos na Mesa.</p>
+     <button type="button" disabled={!canApply||busy} onClick={apply} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-40">Transferir para precificação MOTYQ IQ</button>
+     {!canApply&&<p className="text-xs text-amber-800">A transferência exige identificação do vendedor, consulta confirmada quando há CNPJ, placas compatíveis e validação manual.</p>}
+    </section>}
+   </main>
+  </section>
+ </div>;
+}
