@@ -319,3 +319,15 @@ export async function readExpressPrintLocally(file:File,onStatus:(status:string)
  }
  return extracted;
 }
+
+/** Document OCR for the two-print fiscal desk pilot; runs locally only. */
+export async function readVehicleDocumentLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Envie imagem PNG, JPG ou WebP do documento.');
+ if(file.size>12*1024*1024)throw new Error('Imagem acima do limite de 12 MB.');
+ onStatus('Lendo documento localmente…');
+ const image=await toHighResolutionDataUrl(file);
+ const worker=await getWorker(onStatus);
+ const result=await worker.recognize(image);
+ if(!result.data.text.trim())throw new Error('Não foi possível reconhecer o texto. Tente uma imagem mais nítida.');
+ return result.data.text.slice(0,24000);
+}
