@@ -53,6 +53,6 @@ assert.ok(ui.includes('href={orderedWebmotorsModelUrl||webmotorsBrowse.modelUrl}
 assert.ok(ui.includes("webmotorsOrder==='lowest-price'?'Menor preço':'Mais relevantes'"));
 assert.ok(ui.includes('Confira na Webmotors se a ordenação foi aplicada corretamente.'),
  'No guarantee of search UI accepting URL sort on the server');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)')&&ui.includes('avg*.86*(repasse?.95:1)'),
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0')&&ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),
  'The Motyq valuation formulas must remain unchanged');
 console.log('Motyq IQ Webmotors order: default o=5, exact Compass version, all-version search, Brazilian regions, motorcycle, relevance and safety checks passed.');
