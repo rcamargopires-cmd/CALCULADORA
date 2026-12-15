@@ -12,8 +12,8 @@ export function resolvedExpressBrand(rawBrand:string,model:string):string{
  if(/^(?:GM\s*[-/]?\s*)?CHEVROLET$/i.test(recognized)||/^GM$/i.test(recognized))return 'GM - Chevrolet';
  if(recognized)return recognized;
  const title=String(model||'').toUpperCase().trim();
- if(/^TIGGO\\s*8\\s*PRO\\b/.test(title))return 'CAOA CHERY';
- return /^\\s*TERA\\b/.test(title)?'VOLKSWAGEN':'';
+ if(/^TIGGO\s*8\s*PRO\b/.test(title))return 'CAOA CHERY';
+ return /^\s*TERA\b/.test(title)?'VOLKSWAGEN':'';
 }
 const foldedBrand=(v:string)=>String(v||'').normalize('NFD')
  .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
