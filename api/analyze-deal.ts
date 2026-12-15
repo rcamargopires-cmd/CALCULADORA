@@ -3,6 +3,7 @@ import { motyqFirestore } from '../server/motyqFirestore.js';
 import motyqAquaGateway from '../server/motyqAquaGateway.js';
 import motyqDealerSharedGateway from '../server/motyqDealerSharedGateway.js';
 import {analyzeIqExpressPrint} from '../server/motyqIqExpressPrint.js';
+import motyqCopilotGateway from '../server/motyqCopilotGateway.js';
 
 // Per-function-instance circuit breaker to stop a burst of failed Firestore
 // profile reads after quota exhaustion. Does not cache roles or authorize users.
@@ -472,6 +473,7 @@ export default async function handler(req: any, res: any) {
       return res.status(503).json({error:'stock_cloud_temporarily_unavailable'});
     }
   }
+  if(String(req.query?.action||'')==='iq-copilot')return motyqCopilotGateway(req,res);
   if(String(req.query?.action||'')==='iq-express-print'){
     res.setHeader('Cache-Control','no-store');
     if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});
