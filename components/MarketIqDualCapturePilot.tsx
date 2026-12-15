@@ -8,7 +8,7 @@ type Props={onClose:()=>void;onApply:(vehicle:ExpressVehicleExtract,assessment:E
 const onlyDigits=(s:string)=>s.replace(/\D/g,'');
 const plate=(s:string)=>(s.toUpperCase().match(/\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\b/)||[])[0]||'';
 const cpfValid=(s:string)=>{
- const d=onlyDigits(s);if(d.length!==11||/^(\\d)\\1+$/.test(d))return false;
+ const d=onlyDigits(s);if(d.length!==11||/^(\d)\1+$/.test(d))return false;
  const digit=(count:number)=>{const sum=d.slice(0,count).split('').reduce((acc,x,i)=>acc+Number(x)*(count+1-i),0);
   const mod=(sum*10)%11;return mod===10?0:mod;};
  return Number(d[9])===digit(9)&&Number(d[10])===digit(10);
@@ -16,13 +16,13 @@ const cpfValid=(s:string)=>{
 const docNumber=(s:string,label:'CPF'|'CNPJ',n:number)=>{
  // Only a nearby explicitly labelled tax ID is accepted; never guess from
  // RENAVAM, VIN, engine number or a bare run of digits in the OCR output.
- const normalized=s.toUpperCase().replace(/[|]/g,'I').replace(/\\r/g,'');
- const labels=label==='CPF'?/C\\s*P\\s*F(?:\\s*\\/\\s*C\\s*N\\s*P\\s*J)?/g:/C\\s*N\\s*P\\s*J/g;
+ const normalized=s.toUpperCase().replace(/[|]/g,'I').replace(/\r/g,'');
+ const labels=label==='CPF'?/C\s*P\s*F(?:\s*\/\s*C\s*N\s*P\s*J)?/g:/C\s*N\s*P\s*J/g;
  const candidates:string[]=[];
  for(const match of normalized.matchAll(labels)){
   const following=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+125);
   // Handles CPF/CNPJ on the next OCR line and punctuation in the number.
-  const numbers=following.match(/(?:\\d[.\\/\\-\\s]?){11,14}/g)||[];
+  const numbers=following.match(/(?:\d[.\/\-\s]?){11,14}/g)||[];
   for(const value of numbers){
    const digits=onlyDigits(value);
    if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
