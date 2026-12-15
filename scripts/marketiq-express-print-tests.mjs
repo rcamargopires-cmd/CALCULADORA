@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 const opts={module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX};
 const src=(path)=>readFileSync(path,'utf8');
@@ -865,4 +866,20 @@ assert.ok(dual.includes("const missingFields=vehicle?["),'Missing OCR fields are
 assert.ok(dual.includes("const blockers=["),'Show specific blockers rather than a generic error');
 assert.ok(dual.includes("blockers.map((message,i)"),'The operator sees what remains pending');
 assert.ok(dual.includes('blockers.length===0'),'No unsafe transfer while required fields are missing');
+const taxFns=dual.slice(dual.indexOf('const onlyDigits='),dual.indexOf('const field='));
+assert.ok(taxFns.includes('const docNumber='),'Tax document parser must be present');
+const taxResult=ts.transpileModule(taxFns+'\\nresult={docNumber,cpfValid,cnpjValid};',{
+ compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None},reportDiagnostics:true
+});
+assert.equal((taxResult.diagnostics||[]).filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,'Tax parser transpiles');
+const taxScope={result:null};
+runInNewContext(taxResult.outputText,taxScope);
+const tax=taxScope.result;
+assert.equal(tax.cpfValid('52998224725'),true,'Known valid synthetic CPF example');
+assert.equal(tax.docNumber('CPF:\\n529.982.247-25','CPF',11),'52998224725','Read labelled next-line CPF');
+assert.equal(tax.docNumber('CNPJ:\\n11.222.333/0001-81','CNPJ',14),'11222333000181','Read labelled next-line CNPJ');
+assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Never infer CPF from Renavam');
+assert.equal(tax.docNumber('CPF: 529.982.247-26','CPF',11),'','Reject invalid CPF check digits');
+assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('Ampliando a área central do documento'),'DUT is magnified on device');
+assert.ok(dual.includes("catch{setError('A imagem do documento"),'OCR error must not drop Auto Avaliar print');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');
