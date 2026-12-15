@@ -29,6 +29,7 @@ export default function MotyqCopilotChat({snapshot,stockShared,history,companyId
  const [input,setInput]=useState('');const [file,setFile]=useState<File|null>(null);
  const [busy,setBusy]=useState(false);const [listening,setListening]=useState(false);const [error,setError]=useState('');
  const picker=useRef<HTMLInputElement>(null);const recognition=useRef<any>(null);const end=useRef<HTMLDivElement>(null);
+ const vehicleContext=useRef<{plate:string;model:string;extracted:any}|null>(null);
  useEffect(()=>end.current?.scrollIntoView({behavior:'smooth'}),[turns,busy]);
  useEffect(()=>()=>{recognition.current?.abort?.();},[]);
  const startSpeech=()=>{
@@ -64,15 +65,23 @@ export default function MotyqCopilotChat({snapshot,stockShared,history,companyId
      if(ocr.ok){const result=await ocr.json();extracted=result?.vehicle||null;}
     }catch{/* A photo or unreadable print can still be discussed without OCR. */}
    }
-   const plate=plateOf(message)||plateOf(String(extracted?.plate||''));
-   const model=modelFrom(message)||modelFrom(String(extracted?.model||''))||modelFrom(String(extracted?.brand||'')+' '+String(extracted?.model||''));
+   // Keep a selected vehicle across natural follow-up messages such as
+   // "pagamos 80 mil" or "quantos temos?" without asking for the print again.
+   const explicitPlate=plateOf(message)||plateOf(String(extracted?.plate||''));
+   const explicitModel=modelFrom(message)||modelFrom(String(extracted?.model||''))||
+    modelFrom(String(extracted?.brand||'')+' '+String(extracted?.model||''));
+   if(explicitPlate||explicitModel)vehicleContext.current={
+    plate:explicitPlate,model:explicitModel,extracted:extracted||null
+   };
+   const plate=explicitPlate||vehicleContext.current?.plate||'';
+   const model=explicitModel||vehicleContext.current?.model||'';
    const term=plate||model;
    const stockMatches=term&&snapshot?snapshot.vehicles.filter(v=>dealerRadarTextMatches(v,term)): [];
    const historyMatches=term?history.filter(h=>plate?plateOf(String(h.plate||''))===plate:normalize(h.model).includes(normalize(model))).slice(0,25):[];
    const stock=stockMatches.slice(0,35).map(v=>({plate:v.plate,brand:v.brand,model:v.model,year:v.year,km:v.km,days:v.days,store:v.store,purchase:v.purchase,cost:v.cost,price:v.price}));
    const response=await fetch('/api/analyze-deal?action=iq-copilot',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
     body:JSON.stringify({companyId,text:message,turns:next.slice(-8).map(t=>({role:t.role,text:t.text})),image:imageData,
-     context:{extracted,stock,stockMatchCount:stockMatches.length,stockDate:snapshot?.reportDate||'',stockShared,stockAvailable:Boolean(snapshot),
+     context:{extracted:extracted||vehicleContext.current?.extracted||null,stock,stockMatchCount:stockMatches.length,stockDate:snapshot?.reportDate||'',stockShared,stockAvailable:Boolean(snapshot),
      history:historyMatches.map(h=>({plate:h.plate,model:h.model,year:h.year,km:h.km,value:h.value,paidValue:h.paidValue||null,approvedValue:h.approvedValue||null,date:h.date,repasse:h.repasse}))}})});
    const payload=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(String(payload.error||'Não foi possível consultar o Copilot.'));
