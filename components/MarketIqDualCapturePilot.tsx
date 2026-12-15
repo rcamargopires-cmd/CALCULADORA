@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {readExpressPrintLocally,readVehicleDocumentLocally} from '../services/marketIqExpressBrowserOcr';
+import {readExpressPrintLocally,readVehicleDocumentLocally,readOwnerNumberCropLocally} from '../services/marketIqExpressBrowserOcr';
 import {assessExpressCommercial, type ExpressVehicleExtract,type ExpressAssessment} from '../services/marketIqExpress';
 import {resolvedExpressBrand} from '../services/marketIqExpressFipeHandoff';
 
@@ -117,7 +117,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   if(!file||busy)return;
   setBusy(true);setError('');setStatus('Lendo recorte do CPF/CNPJ…');
   try{
-   const text=await readVehicleDocumentLocally(file,setStatus);
+   const text=await readOwnerNumberCropLocally(file,setStatus);
    const foundCnpj=docNumber(text,'CNPJ',14,true);
    const foundCpf=docNumber(text,'CPF',11,true);
    if(foundCnpj){setCnpj(foundCnpj);setCpf('');resetVerification();}
