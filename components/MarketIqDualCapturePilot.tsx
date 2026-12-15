@@ -7,13 +7,28 @@ type Company={cnpj?:string;razao_social?:string;opcao_pelo_simples?:boolean|null
 type Props={onClose:()=>void;onApply:(vehicle:ExpressVehicleExtract,assessment:ExpressAssessment,origin:Origin)=>void};
 const onlyDigits=(s:string)=>s.replace(/\D/g,'');
 const plate=(s:string)=>(s.toUpperCase().match(/\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\b/)||[])[0]||'';
-const docNumber=(s:string,label:string,n:number)=>{
- // Read only an explicitly labelled CPF/CNPJ. Never infer from RENAVAM or chassi.
- const clean=s.replace(/[ \t]+/g,' ').replace(/\r/g,'');
- const re=new RegExp(label+'[^\\d\\n]{0,35}([\\d.\\/\\-\\s]{'+n+','+(n+9)+'})','i');
- const match=clean.match(re);
- const digits=onlyDigits(match?.[1]||'');
- return digits.length===n?digits:'';
+const cpfValid=(s:string)=>{
+ const d=onlyDigits(s);if(d.length!==11||/^(\\d)\\1+$/.test(d))return false;
+ const digit=(count:number)=>{const sum=d.slice(0,count).split('').reduce((acc,x,i)=>acc+Number(x)*(count+1-i),0);
+  const mod=(sum*10)%11;return mod===10?0:mod;};
+ return Number(d[9])===digit(9)&&Number(d[10])===digit(10);
+};
+const docNumber=(s:string,label:'CPF'|'CNPJ',n:number)=>{
+ // Only a nearby explicitly labelled tax ID is accepted; never guess from
+ // RENAVAM, VIN, engine number or a bare run of digits in the OCR output.
+ const normalized=s.toUpperCase().replace(/[|]/g,'I').replace(/\\r/g,'');
+ const labels=label==='CPF'?/C\\s*P\\s*F(?:\\s*\\/\\s*C\\s*N\\s*P\\s*J)?/g:/C\\s*N\\s*P\\s*J/g;
+ const candidates:string[]=[];
+ for(const match of normalized.matchAll(labels)){
+  const following=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+125);
+  // Handles CPF/CNPJ on the next OCR line and punctuation in the number.
+  const numbers=following.match(/(?:\\d[.\\/\\-\\s]?){11,14}/g)||[];
+  for(const value of numbers){
+   const digits=onlyDigits(value);
+   if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
+  }
+ }
+ return [...new Set(candidates)].length===1?candidates[0]:'';
 };
 const cnpjValid=(s:string)=>{
  const d=onlyDigits(s);if(d.length!==14||/^(\d)\1+$/.test(d))return false;
@@ -64,7 +79,9 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   if(!doc||!auto||busy)return;
   setBusy(true);setError('');setVehicle(null);setStatus('Preparando documentos…');resetVerification();
   try{
-   const text=await readVehicleDocumentLocally(doc,setStatus);
+   let text='';
+   try{text=await readVehicleDocumentLocally(doc,setStatus);}
+   catch{setError('A imagem do documento está pouco nítida. Preencha o CPF/CNPJ manualmente na conferência abaixo.');}
    const foundCnpj=docNumber(text,'CNPJ',14);
    const foundCpf=docNumber(text,'CPF',11);
    const foundPlate=plate(text);
@@ -72,7 +89,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
    setStatus('Lendo os dados do Auto Avaliar…');
    const item=await readExpressPrintLocally(auto,setStatus);
    setVehicle(item);
-   if(!foundCnpj&&!foundCpf)setError('O documento não apresentou CPF/CNPJ legível. Confira e preencha o número manualmente.');
+   if(!foundCnpj&&!foundCpf)setError('Não consegui confirmar o CPF/CNPJ com segurança nesta foto. Amplie a região do proprietário na próxima captura ou digite o número na conferência abaixo. Não é necessário repetir o print do Auto Avaliar.');
    if(foundPlate&&item.plate&&foundPlate!==item.plate)setError('A placa do documento não coincide com a placa do Auto Avaliar. Confira os dois prints.');
   }catch(e:any){setError(String(e?.message||'Falha na leitura das imagens.'));}
   finally{setBusy(false);setStatus('');}
@@ -101,7 +118,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   setConfirmed(false);
  };
  const mismatch=Boolean(docPlate&&vehicle?.plate&&docPlate!==vehicle.plate);
- const isCpf=Boolean(cpf)&&!cnpj;
+ const isCpf=cpfValid(cpf)&&!cnpj;
  const resolvedOrigin:Origin|'unknown'=isCpf?'standard':origin;
  const missingFields=vehicle?[
   ...(!vehicle.brand.trim()?['marca']:[]),
@@ -113,7 +130,8 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
  const blockers=[
   ...(missingFields.length?['Preencha ou corrija: '+missingFields.join(', ')+'.']:[]),
   ...(mismatch?['As placas do documento e do Auto Avaliar são diferentes.']:[]),
-  ...(!cpf&&!cnpj?['Confirme o CPF ou o CNPJ do vendedor.']:[]),
+  ...(!cpf&&!cnpj?['Preencha CPF ou CNPJ do vendedor.']:[]),
+  ...(Boolean(cpf)&&!cpfValid(cpf)?['CPF inválido: confira os 11 dígitos.']:[]),
   ...(Boolean(cnpj)&&!cnpjValid(cnpj)?['CNPJ inválido.']:[]),
   ...(Boolean(cnpj)&&(!consulted||origin==='unknown'||company?.opcao_pelo_mei===true||
      company?.opcao_pelo_simples===null||company?.opcao_pelo_simples===undefined)?
