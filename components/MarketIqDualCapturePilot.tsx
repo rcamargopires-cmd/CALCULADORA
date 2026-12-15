@@ -98,11 +98,12 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
  };
  const mismatch=Boolean(docPlate&&vehicle?.plate&&docPlate!==vehicle.plate);
  const isCpf=Boolean(cpf)&&!cnpj;
- const canApply=Boolean(vehicle&&origin!=='unknown'&&checkedFiscal&&confirmed&&!mismatch&&
+ const resolvedOrigin:Origin|'unknown'=isCpf?'standard':origin;
+ const canApply=Boolean(vehicle&&resolvedOrigin!=='unknown'&&checkedFiscal&&confirmed&&!mismatch&&
   (isCpf||(cnpjValid(cnpj)&&consulted&&!company?.opcao_pelo_mei&&company?.opcao_pelo_simples!==null&&company?.opcao_pelo_simples!==undefined))&&
   vehicle.brand&&vehicle.model&&vehicle.yearModel&&vehicle.km!==null&&vehicle.plate);
  const money=(v:number)=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
- const apply=()=>{if(!canApply||!vehicle||origin==='unknown')return;onApply(vehicle,assessExpressCommercial(vehicle,{demandConfirmed:false,stockZeroConfirmed:false}),origin);};
+ const apply=()=>{if(!canApply||!vehicle||resolvedOrigin==='unknown')return;onApply(vehicle,assessExpressCommercial(vehicle,{demandConfirmed:false,stockZeroConfirmed:false}),resolvedOrigin);};
  return <div role="dialog" aria-modal="true" aria-label="Avaliação fiscal com dois prints" className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/80 p-2 sm:p-4">
   <section className="flex max-h-[96vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-slate-950">
    <header className="flex items-start justify-between bg-[#153f51] p-4 text-white">
