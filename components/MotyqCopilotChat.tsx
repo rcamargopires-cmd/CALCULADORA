@@ -70,7 +70,7 @@ export default function MotyqCopilotChat({snapshot,stockShared,history,companyId
    const stockMatches=term&&snapshot?snapshot.vehicles.filter(v=>dealerRadarTextMatches(v,term)): [];
    const historyMatches=term?history.filter(h=>plate?plateOf(String(h.plate||''))===plate:normalize(h.model).includes(normalize(model))).slice(0,25):[];
    const stock=stockMatches.slice(0,35).map(v=>({plate:v.plate,brand:v.brand,model:v.model,year:v.year,km:v.km,days:v.days,store:v.store,purchase:v.purchase,cost:v.cost,price:v.price}));
-   const response=await fetch('/api/motyq-copilot',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+   const response=await fetch('/api/analyze-deal?action=iq-copilot',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
     body:JSON.stringify({companyId,text:message,turns:next.slice(-8).map(t=>({role:t.role,text:t.text})),image:imageData,
      context:{extracted,stock,stockMatchCount:stockMatches.length,stockDate:snapshot?.reportDate||'',stockShared,stockAvailable:Boolean(snapshot),
      history:historyMatches.map(h=>({plate:h.plate,model:h.model,year:h.year,km:h.km,value:h.value,paidValue:h.paidValue||null,approvedValue:h.approvedValue||null,date:h.date,repasse:h.repasse}))}})});
