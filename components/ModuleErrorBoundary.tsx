@@ -4,6 +4,7 @@ type Props = {
   name: string;
   children: React.ReactNode;
   critical?: boolean;
+  fallback?: React.ReactNode;
 };
 
 type State = { hasError: boolean };
@@ -31,7 +32,7 @@ class ModuleErrorBoundary extends React.Component<Props, State> {
   render() {
     if (!this.state.hasError) return this.props.children;
 
-    if (!this.props.critical) return null;
+    if (!this.props.critical) return this.props.fallback ?? null;
 
     return (
       <main className="min-h-screen bg-slate-50 px-5 py-12 text-slate-900">

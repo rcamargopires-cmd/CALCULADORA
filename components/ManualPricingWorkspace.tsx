@@ -11,6 +11,8 @@ import {House,Menu,Search} from 'lucide-react';
 import MarketIqMobileExperience from './MarketIqMobileExperience';
 import MarketIqDesktopVoiceSearch from './MarketIqDesktopVoiceSearch';
 import MotyqVoiceConversation from './MotyqVoiceConversation';
+import ModuleErrorBoundary from './ModuleErrorBoundary';
+const MotyqCopilotChat=React.lazy(()=>import('./MotyqCopilotChat'));
 import MarketIqLearningPanel from './MarketIqLearningPanel';
 import MarketIqMonthlyArchivePanel from './MarketIqMonthlyArchivePanel';
 import MarketIqDealerRadarPanel from './MarketIqDealerRadarPanel';
@@ -131,6 +133,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   user.role==='pricing'||user.pricingDeskAccess===true||user.pricingDeskOnly===true;
  const [radarSnapshot,setRadarSnapshot]=useState<DealerStockSnapshot|null>(null);
  const [voiceConversationOpen,setVoiceConversationOpen]=useState(false);
+ const [copilotOpen,setCopilotOpen]=useState(false);
  const voiceOwner=String(user.email||'').trim().toLowerCase()==='reinaldo.ribas@abraoreze.com.br';
  const [radarPreviousSnapshot,setRadarPreviousSnapshot]=useState<DealerStockSnapshot|null>(null);
  const [radarLoadedScope,setRadarLoadedScope]=useState('');
@@ -1036,6 +1039,25 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   onClose={()=>setQuickBuyerQuote(null)}
   onOpenDirectory={()=>{setQuickBuyerQuote(null);setQuoteFromRadar({token:'buyer-directory:'+Date.now(),vehicle:quickBuyerQuote});navigateSimple('consulted');}}/>}
  {deskSection==='home'&&<main className="mx-auto max-w-7xl space-y-5 p-4 text-slate-900 sm:p-6">
+  <section aria-label="MOTYQ COPILOT" className="space-y-3">
+   {!copilotOpen?
+    <button type="button" onClick={()=>setCopilotOpen(true)}
+     className="flex w-full items-center justify-between gap-3 rounded-2xl border border-cyan-300 bg-[#10364a] px-5 py-4 text-left text-white shadow-sm hover:bg-[#155577]">
+     <span><span className="block text-lg font-black">💬 Conversar com MOTYQ COPILOT <span className="text-xs text-cyan-200">· Piloto</span></span>
+      <span className="mt-1 block text-xs text-cyan-100">Envie texto, foto ou áudio · Análise com estoque e histórico</span></span>
+     <span aria-hidden="true" className="text-xl">→</span>
+    </button>:
+    <ModuleErrorBoundary name="MOTYQ COPILOT" fallback={
+     <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-slate-900">
+      <p className="font-bold">O chat apresentou uma falha. O restante do MOTYQ continua disponível.</p>
+      <button type="button" onClick={()=>setCopilotOpen(false)} className="mt-2 rounded-lg bg-[#10364a] px-3 py-2 font-semibold text-white">Voltar ao início</button>
+     </div>}>
+     <React.Suspense fallback={<p className="rounded-xl bg-white p-4 text-sm text-slate-700">Abrindo o Copilot…</p>}>
+      <MotyqCopilotChat companyId={dealerCompanyId} history={saved||[]} snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
+       stockShared={radarCloudState==='shared'} onClose={()=>setCopilotOpen(false)}/>
+     </React.Suspense>
+    </ModuleErrorBoundary>}
+  </section>
   {voiceOwner&&<section aria-label="MOTYQ Voice" className="space-y-3">
    {!voiceConversationOpen?
     <button type="button" onClick={()=>setVoiceConversationOpen(true)}
