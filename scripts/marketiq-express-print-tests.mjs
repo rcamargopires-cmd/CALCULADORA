@@ -847,4 +847,12 @@ assert.ok(rewrites.some(x=>x.source==='/iq-express/laboratorio'&&x.destination==
 assert.ok(ui.includes('if(!file||reading)return'),'Image input works in the demo');
 assert.ok(ui.includes('Clique aqui e pressione Ctrl+V'),'Enable screenshot and text clipboard testing');
 
+const dual=readFileSync('components/MarketIqDualCapturePilot.tsx','utf8');
+assert.ok(dual.includes("onPaste={e=>pasteImage(e,'document')}"),'Document capture supports direct clipboard paste');
+assert.ok(dual.includes("onPaste={e=>pasteImage(e,'auto')}"),'Auto Avaliar capture supports direct clipboard paste');
+assert.ok(dual.includes("event.clipboardData.items"),'Clipboard images are read directly, without writing files');
+assert.ok(dual.includes('URL.revokeObjectURL(src)'),'Temporary previews are released');
+assert.ok(dual.includes('setVehicle(null);resetVerification()'),'Replacing an image invalidates previous verification');
+assert.ok(dual.includes('setDocPlate(\'\')'),'Replacing document clears stale plate');
+assert.ok(dual.includes('disabled={!doc||!auto||busy}'),'Both prints are required');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');
