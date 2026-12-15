@@ -35,6 +35,7 @@ import MarketIqCotacaoControl from './MarketIqCotacaoControl';
 import MarketIqQuickBuyerQuote from './MarketIqQuickBuyerQuote';
 import MarketIqAquaPilotPanel from './MarketIqAquaPilotPanel';
 import MarketIqExpressPrintPanel from './MarketIqExpressPrintPanel';
+import MarketIqDualCapturePilot from './MarketIqDualCapturePilot';
 import {decodeAutoAvaliarFavoriteHash,AUTOAVALIAR_FAVORITE_HASH_KEY} from '../services/marketIqAutoAvaliarFavorite';
 import MarketIqExpressHistoryCard from './MarketIqExpressHistoryCard';
 import type {ExpressVehicleExtract,ExpressAssessment} from '../services/marketIqExpress';
@@ -121,6 +122,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  const [quickBuyerQuote,setQuickBuyerQuote]=useState<ConsultedVehicle|null>(null);
  const [aquaVehicle,setAquaVehicle]=useState<ConsultedVehicle|null>(null);
  const [expressOpen,setExpressOpen]=useState(false);
+ const [dualCaptureOpen,setDualCaptureOpen]=useState(false);
  const [favoriteIncoming,setFavoriteIncoming]=useState<ExpressVehicleExtract|null>(null);
  const [favoriteCotacaoIncoming,setFavoriteCotacaoIncoming]=useState<ExpressVehicleExtract|null>(null);
  const [expressReview,setExpressReview]=useState<{vehicle:ExpressVehicleExtract;assessment:ExpressAssessment}|null>(null);
@@ -966,11 +968,13 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   setAquaVehicle({plate,brand,model,year,km,vehicleType,fipe:fipe?.value||0});
  };
  const openAquaDashboard=()=>setAquaVehicle({plate:'',brand:'',model:'',year:'',km:'',vehicleType:'car',fipe:0});
- const acceptExpressPrint=(extracted:ExpressVehicleExtract,assessment:ExpressAssessment)=>{
+ const acceptExpressPrint=(extracted:ExpressVehicleExtract,assessment:ExpressAssessment,fiscal?:'standard'|'simples')=>{
   if(!window.confirm('Transferir estes campos para a Mesa? A versão FIPE ainda precisará ser selecionada e confirmada.'))return;
   const candidateBrand=resolvedExpressBrand(extracted.brand,extracted.model);
   const reviewed={...extracted,brand:candidateBrand};
   setExpressReview({vehicle:reviewed,assessment});
+  // Document + AutoAvaliar import may specify a validated fiscal origin.
+  setFiscalOrigin(fiscal||'unknown');
   setPlate(reviewed.plate);setBrand(candidateBrand);setModel(reviewed.model);
   setYear(reviewed.yearModel);setKm(reviewed.km===null?'':String(reviewed.km));
   // VW can be named "Volkswagen", "VW" or "VW - Volkswagen" by FIPE.
@@ -979,7 +983,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   setBrandCode(match?.code||'');
   setModelCode('');setYearCode('');setFipe(null);
   setAds([]);setAutoSearchKey('');setDecisionOffer('');setDecisionConfirmedCost(null);
-  setExpressOpen(false);setFavoriteIncoming(null);setMobileFullDesk(true);switchDeskSection('pricing');
+  setExpressOpen(false);setDualCaptureOpen(false);setFavoriteIncoming(null);setMobileFullDesk(true);switchDeskSection('pricing');
   window.scrollTo({top:0,behavior:'smooth'});
  };
  // FIPE brands can arrive *after* the print transfer. Previously the
@@ -1033,6 +1037,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  };
 
  return <>
+ {dualCaptureOpen&&<MarketIqDualCapturePilot onClose={()=>setDualCaptureOpen(false)} onApply={acceptExpressPrint}/>}
  {expressOpen&&<MarketIqExpressPrintPanel initialFavorite={favoriteIncoming} onClose={()=>{setExpressOpen(false);setFavoriteIncoming(null);}} onApply={acceptExpressPrint}
   history={saved} historyLoading={historyBusy} historyIncomplete={historyMore} historyError={historyError}/>}
  {aquaVehicle&&<MarketIqAquaPilotPanel scope={captureScope} vehicle={aquaVehicle} onClose={()=>setAquaVehicle(null)}/>}
@@ -1051,6 +1056,12 @@ export default function ManualPricingWorkspace({user}:{user:User}){
     <MotyqVoiceConversation companyId={dealerCompanyId} snapshot={radarLoadedScope===captureScope?radarSnapshot:null}
      stockReady={radarLoadedScope===captureScope&&Boolean(radarSnapshot)} onClose={()=>setVoiceConversationOpen(false)}/>}
   </section>}
+  <section aria-label="Avaliação fiscal por dois prints" className="space-y-2">
+   <button type="button" onClick={()=>setDualCaptureOpen(true)} className="flex w-full items-center justify-between rounded-2xl border border-cyan-300 bg-[#10364a] px-5 py-4 text-left text-white shadow-sm hover:bg-[#155577]">
+    <span><span className="block text-lg font-black">📄 Avaliar com 2 prints · Piloto</span><span className="mt-1 block text-xs text-cyan-100">Documento do carro + Auto Avaliar · Verificação do Simples Nacional</span></span>
+    <span aria-hidden="true" className="text-xl">→</span>
+   </button>
+  </section>
   <section aria-label="Três ações principais do Motyq IQ" className="space-y-3">
    <div>
     <p className="text-xs font-black uppercase tracking-wider text-[#14627d]">Motyq IQ · Central de comando</p>
