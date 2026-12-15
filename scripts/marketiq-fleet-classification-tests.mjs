@@ -65,7 +65,10 @@ assert.ok(workspace.includes('historicalClass:classification||undefined'),'New c
 assert.ok(workspace.includes("directRepasseReason,goodLiquidity,"),'Reason and liquidity captured with appraisal');
 assert.ok(workspace.includes('if(fleetPolicy.outOfRange&&classificationReason.trim().length<6)'),'Out-of-range override needs reason');
 assert.ok(workspace.includes('repasse=fleetPolicy.destination!=='),'Destination controls existing repasse pricing');
-assert.ok(workspace.includes('referenceAvg*.86*(repasse?.95:1)'),'Original preliminary ceiling unchanged');
+assert.ok(workspace.includes("fiscalOrigin==='simples'?0.26:0.18"),'Simples 26%, standard origin 18%');
+assert.ok(workspace.includes('price*(1-fiscalDiscount)-(repasse?8000:number(cost))'),'Repasse deducts fixed R$ 8,000; showroom deducts preparation');
+assert.ok(workspace.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),'Preliminary ceiling requires fiscal classification');
+assert.ok(workspace.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),'Verified market ceiling requires fiscal classification');
 for(const source of [server,deployed]){
  assert.ok(source.includes('directRepasseReason:')||source.includes('directRepasseReason,goodLiquidity'));
  assert.ok(source.includes("repasse:input.repasse===true||directRepasseReason!=='none'||['D','E'].includes(historicalClass)"),
