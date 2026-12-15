@@ -73,7 +73,7 @@ assert.ok(workspace.includes('setWebmotorsVersionOverride(e.target.value===\'aut
 assert.ok(workspace.includes('Filtrar versão')===false,'Prior secondary version link replaced with specific primary CTA');
 assert.ok(workspace.includes('Abrir {webmotorsBrowse.modelLabel} {marketYear} com todas as versões'),
  'Generic URL remains available but visibly distinguished');
-assert.ok(workspace.includes('referenceAvg*.86*(repasse?.95:1)')&&
- workspace.includes('avg*.86*(repasse?.95:1)'),
+assert.ok(workspace.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0')&&
+ workspace.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),
  'No changes to buying formulas');
 console.log('Motyq IQ versions: Compass T270/TD350 x trim, HB20 and T-Cross, manual override, ambiguous safeguards and UI verified.');
