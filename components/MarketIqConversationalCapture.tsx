@@ -1,0 +1,127 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {auth} from '../firebase';
+import {readVehicleDocumentLocally,readExpressPrintLocally,readOwnerNumberCropLocally} from '../services/marketIqExpressBrowserOcr';
+import {resolvedExpressBrand} from '../services/marketIqExpressFipeHandoff';
+import {assessExpressCommercial,type ExpressVehicleExtract} from '../services/marketIqExpress';
+
+type Message={role:'assistant'|'user';text:string;images?:string[]};
+type Props={onClose:()=>void;onReview:()=>void};
+const digits=(s:string)=>s.replace(/\D/g,'');
+const cpfValid=(s:string)=>{const d=digits(s);if(d.length!==11||/^(\d)\1+$/.test(d))return false;
+ const digit=(n:number)=>{const v=d.slice(0,n).split('').reduce((sum,c,i)=>sum+Number(c)*(n+1-i),0);const t=v*10%11;return t===10?0:t;};
+ return Number(d[9])===digit(9)&&Number(d[10])===digit(10);};
+const cnpjValid=(s:string)=>{const d=digits(s);if(d.length!==14||/^(\d)\1+$/.test(d))return false;
+ const dig=(n:number)=>{const w=n===12?[5,4,3,2,9,8,7,6,5,4,3,2]:[6,5,4,3,2,9,8,7,6,5,4,3,2];const sum=d.slice(0,n).split('').reduce((v,c,i)=>v+Number(c)*w[i],0);const m=sum%11;return m<2?0:11-m;};
+ return Number(d[12])===dig(12)&&Number(d[13])===dig(13);};
+const identifyOwner=(text:string)=>{
+ const source=text.replace(/\\n/gi,'\n').toUpperCase().replace(/[–—]/g,'-');
+ const fix=(s:string)=>digits(s.replace(/[OQ]/g,'0').replace(/[IL|]/g,'1').replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2'));
+ const cpf=[...source.matchAll(/(?<![A-Z0-9])[0-9OQIL|BSZ]{3}\s*[.,]\s*[0-9OQIL|BSZ]{3}\s*[.,]\s*[0-9OQIL|BSZ]{3}\s*[- ]\s*[0-9OQIL|BSZ]{2}(?![A-Z0-9])/g)].map(x=>fix(x[0])).filter(cpfValid);
+ const cnpj=[...source.matchAll(/(?<![A-Z0-9])[0-9OQIL|BSZ]{2}\s*[.,]\s*[0-9OQIL|BSZ]{3}\s*[.,]\s*[0-9OQIL|BSZ]{3}\s*[/ ]\s*[0-9OQIL|BSZ]{4}\s*[- ]\s*[0-9OQIL|BSZ]{2}(?![A-Z0-9])/g)].map(x=>fix(x[0])).filter(cnpjValid);
+ return {cpf:[...new Set(cpf)].length===1?cpf[0]:'',cnpj:[...new Set(cnpj)].length===1?cnpj[0]:''};
+};
+export default function MarketIqConversationalCapture({onClose,onReview}:Props){
+ const [messages,setMessages]=useState<Message[]>([{role:'assistant',text:'Pode mandar os prints aqui, como numa conversa. Cole o documento do veículo e a tela do Auto Avaliar com Ctrl + V. Depois eu analiso e você pode perguntar o que quiser sobre a avaliação.'}]);
+ const [files,setFiles]=useState<File[]>([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[progress,setProgress]=useState('');
+ const [vehicle,setVehicle]=useState<ExpressVehicleExtract|null>(null),[ownerType,setOwnerType]=useState<'CPF'|'CNPJ'|'unknown'>('unknown');
+ const [fiscalStatus,setFiscalStatus]=useState(''),[origin,setOrigin]=useState<'standard'|'simples'|'unknown'>('unknown');
+ const [error,setError]=useState('');
+ const scroll=useRef<HTMLDivElement>(null),composer=useRef<HTMLTextAreaElement>(null);
+ useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'});},[messages,progress]);
+ const receive=(file:File|undefined)=>{if(!file)return;if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>12*1024*1024){setError('Use uma imagem PNG, JPG ou WebP com até 12 MB.');return;}
+  setFiles(prev=>prev.length>=2?[...prev.slice(1),file]:[...prev,file]);setError('');
+ };
+ const paste=(e:React.ClipboardEvent<HTMLTextAreaElement>)=>{const image=Array.from(e.clipboardData.items).find(x=>x.type.startsWith('image/'))?.getAsFile();if(image){e.preventDefault();receive(image);}};
+ const chooseText=(value:string)=>value.trim().slice(0,800);
+ const askAi=async(v:ExpressVehicleExtract,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown')=>{
+  const token=await auth.currentUser?.getIdToken();
+  if(!token)throw new Error('Faça login no MOTYQ para usar a conversa.');
+  const safeVehicle={brand:v.brand,model:v.model,yearManufacture:v.yearManufacture,yearModel:v.yearModel,km:v.km,
+   plate:v.plate,fipeReference:v.fipeReference,conditionScore:v.conditionScore,repairTotal:v.repairTotal,
+   repairDetails:v.repairDetails.slice(0,12)};
+  // Never transmit owner name, CPF/CNPJ, license-document image or OCR text.
+  const history=messages.filter(m=>m.text).slice(-6).map(m=>({role:m.role,text:m.text.slice(0,1000)}));
+  const reply=await fetch('/api/analyze-deal?action=iq-chat',{
+   method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+   body:JSON.stringify({vehicle:safeVehicle,question,history,ownerType:kind,fiscalStatus:taxStatus,origin:mode})
+  });
+  const result=await reply.json().catch(()=>({}));
+  if(!reply.ok)throw new Error(String(result.error||'Não consegui obter a resposta da IA agora.'));
+  return String(result.text||'Sem resposta no momento.').slice(0,5000);
+ };
+ const send=async()=>{
+  if(busy||(!files.length&&!draft.trim()))return;
+  const uploaded=[...files],question=chooseText(draft)||'Faça uma avaliação inicial dos dados disponíveis.';
+  setFiles([]);setDraft('');setBusy(true);setError('');
+  const preview=uploaded.map(f=>URL.createObjectURL(f));
+  setMessages(prev=>[...prev,{role:'user',text:uploaded.length?question:' '+question,images:preview}]);
+  try{
+   let v=vehicle,kind=ownerType,tax=fiscalStatus,mode=origin;
+   if(uploaded.length){
+    setProgress('Lendo os prints no navegador…');
+    // Document is identified by CPF/CNPJ fields, independent of upload order.
+    const scans=await Promise.all(uploaded.map(f=>readVehicleDocumentLocally(f,setProgress).catch(() =>'')));
+    let docIndex=scans.findIndex(x=>/CPF\s*\/\s*CNPJ|CPF|PROPRIET[ÁA]RIO|NOME DO PROPRIET[ÁA]RIO/i.test(x));
+    if(docIndex<0&&uploaded.length===2)docIndex=0;
+    const vehicleIndex=uploaded.length===2?(docIndex===0?1:0):-1;
+    if(docIndex>=0){
+     const enhanced=await readOwnerNumberCropLocally(uploaded[docIndex],setProgress).catch(()=>scans[docIndex]);
+     const found=identifyOwner(enhanced);
+     kind=found.cnpj?'CNPJ':found.cpf?'CPF':'unknown';
+     tax=kind==='CPF'?'Pessoa física, com CPF validado localmente.':kind==='CNPJ'?'CNPJ validado localmente; Simples Nacional ainda não confirmado.':'Documento recebido; CPF/CNPJ não confirmado.';
+     mode=kind==='CPF'?'standard':'unknown';
+     setOwnerType(kind);setFiscalStatus(tax);setOrigin(mode);
+    }
+    if(vehicleIndex>=0){
+     setProgress('Conferindo os dados do Auto Avaliar…');
+     v=await readExpressPrintLocally(uploaded[vehicleIndex],setProgress);
+     v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
+     setVehicle(v);
+    }else if(uploaded.length===1&&docIndex<0){
+     v=await readExpressPrintLocally(uploaded[0],setProgress);
+     v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
+     setVehicle(v);
+    }
+    if(!v){
+     setMessages(prev=>[...prev,{role:'assistant',text:kind==='unknown'?'Recebi a imagem. Envie também o print do Auto Avaliar para analisar o carro.':'Documento recebido. Agora envie o print do Auto Avaliar.'}]);
+     setBusy(false);setProgress('');return;
+    }
+   }
+   if(!v){setMessages(prev=>[...prev,{role:'assistant',text:'Envie primeiro os prints do veículo. Pode colar cada imagem com Ctrl + V.'}]);return;}
+   const assessment=assessExpressCommercial(v,{demandConfirmed:false,stockZeroConfirmed:false});
+   setProgress('Preparando o parecer do MOTYQ…');
+   const reply=await askAi(v,question,kind,tax,mode);
+   const note=assessment.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
+   setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')}]);
+  }catch(e:any){setMessages(prev=>[...prev,{role:'assistant',text:'Não consegui concluir essa resposta: '+String(e?.message||'erro de leitura')+'. Você pode reenviar apenas o print que faltou ou usar a conferência fiscal.'}]);}
+  finally{setBusy(false);setProgress('');}
+ };
+ useEffect(()=>()=>{for(const msg of messages)for(const src of msg.images||[])URL.revokeObjectURL(src);},[]);
+ return <div role="dialog" aria-modal="true" aria-label="Conversa MOTYQ IQ" className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/80 p-2 sm:p-4">
+ <section className="flex h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white text-slate-900">
+  <header className="flex items-center justify-between bg-[#153f51] px-4 py-3 text-white">
+   <div><p className="text-xs font-semibold text-cyan-200">MOTYQ IQ</p><h2 className="text-lg font-black">Converse com o MOTYQ</h2></div>
+   <div className="flex items-center gap-2"><button type="button" onClick={onReview} className="rounded-lg border border-white/30 px-3 py-2 text-xs font-semibold">Conferência fiscal</button><button type="button" onClick={onClose} className="rounded-lg border border-white/30 px-3 py-2 text-xs">Fechar</button></div>
+  </header>
+  <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50 px-3 py-5 sm:px-6" aria-live="polite">
+   {messages.map((m,i)=><div key={i} className={'flex '+(m.role==='user'?'justify-end':'justify-start')}>
+    <div className={'max-w-[88%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed '+(m.role==='user'?'bg-[#155b70] text-white':'border border-slate-200 bg-white text-slate-900 shadow-sm')}>
+     {m.images&&<div className="mb-2 flex flex-wrap gap-2">{m.images.map((src,j)=><img key={j} src={src} alt={'Print '+(j+1)} className="max-h-32 max-w-40 rounded-lg object-contain"/>)}</div>}
+     {m.text}
+    </div>
+   </div>)}
+   {progress&&<p className="text-sm text-cyan-800">{progress}</p>}
+  </div>
+  <div className="space-y-2 border-t border-slate-200 bg-white p-3 sm:p-4">
+   {files.length>0&&<div className="flex flex-wrap gap-2">{files.map((f,i)=><div key={i} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs text-cyan-950">📎 Print {i+1} pronto <button type="button" onClick={()=>setFiles(x=>x.filter((_,j)=>j!==i))} aria-label="Remover print" className="ml-2 font-bold">×</button></div>)}</div>}
+   {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
+   <div className="flex items-end gap-2 rounded-xl border border-slate-300 px-2 py-2">
+    <label className="cursor-pointer rounded-lg px-2 py-2 text-lg" title="Anexar print">📎<input type="file" multiple accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e=>{for(const file of Array.from(e.target.files||[]))receive(file);e.target.value='';}}/></label>
+    <textarea ref={composer} value={draft} onChange={e=>setDraft(e.target.value)} onPaste={paste} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}}
+     placeholder="Cole os prints aqui (Ctrl + V) ou pergunte sobre o carro…" rows={2} className="max-h-28 min-h-12 flex-1 resize-none outline-none" disabled={busy}/>
+    <button type="button" disabled={busy||(!files.length&&!draft.trim())} onClick={()=>void send()} className="rounded-lg bg-[#14627d] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">Enviar</button>
+   </div>
+   <p className="text-[11px] text-slate-500">Os prints e documentos são lidos no navegador. A IA recebe apenas dados extraídos do veículo e o texto da conversa, sem o CPF/CNPJ ou imagem do documento. Preços de anúncios não são verificados automaticamente nesta conversa.</p>
+  </div>
+ </section></div>;
+}
