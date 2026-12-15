@@ -67,6 +67,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
   return ()=>URL.revokeObjectURL(src);
  },[auto]);
  const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
+ const cropPasteRef=useRef<HTMLDivElement>(null);
  const [cpf,setCpf]=useState(''),[cnpj,setCnpj]=useState(''),[docPlate,setDocPlate]=useState('');
  const [vehicle,setVehicle]=useState<ExpressVehicleExtract|null>(null),[company,setCompany]=useState<Company|null>(null);
  const [consulted,setConsulted]=useState(false),[origin,setOrigin]=useState<Origin|'unknown'>('unknown');
@@ -108,6 +109,25 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
    if(foundPlate&&item.plate&&foundPlate!==item.plate)setError('A placa do documento não coincide com a placa do Auto Avaliar. Confira os dois prints.');
   }catch(e:any){setError(String(e?.message||'Falha na leitura das imagens.'));}
   finally{setBusy(false);setStatus('');}
+ };
+ const readOwnerCrop=async(file:File|undefined)=>{
+  if(!file||busy)return;
+  setBusy(true);setError('');setStatus('Lendo recorte do CPF/CNPJ…');
+  try{
+   const text=await readVehicleDocumentLocally(file,setStatus);
+   const foundCnpj=docNumber(text,'CNPJ',14);
+   const foundCpf=docNumber(text,'CPF',11);
+   if(foundCnpj){setCnpj(foundCnpj);setCpf('');resetVerification();}
+   else if(foundCpf){setCpf(foundCpf);setCnpj('');resetVerification();}
+   else setError('Não consegui confirmar o número nesse recorte. Digite o CPF/CNPJ no campo abaixo.');
+  }catch{setError('Não consegui ler o recorte. Digite o número no campo abaixo.');}
+  finally{setBusy(false);setStatus('');}
+ };
+ const pasteOwnerCrop=(event:React.ClipboardEvent<HTMLDivElement>)=>{
+  event.preventDefault();
+  const image=Array.from(event.clipboardData.items).find(x=>x.type.startsWith('image/'))?.getAsFile();
+  if(image)void readOwnerCrop(image);
+  else setError('Copie a área do CPF/CNPJ com Win + Shift + S e cole aqui.');
  };
  const lookup=async()=>{
   const value=onlyDigits(cnpj);setError('');resetVerification();
@@ -199,6 +219,15 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
     <button type="button" disabled={!doc||!auto||busy} onClick={()=>void read()} className="rounded-xl bg-cyan-800 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{busy?'Lendo…':'Ler os dois prints'}</button>
     {status&&<p role="status" className="text-sm text-cyan-800">{status}</p>}
     {error&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
+    {vehicle&&!cpf&&!cnpj&&<section className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+      <p className="text-sm font-bold text-amber-950">CPF/CNPJ não encontrado no documento completo</p>
+      <p className="text-xs text-amber-900">Se preferir, copie somente o quadro CPF/CNPJ do documento com Win + Shift + S. Não precisa repetir a captura do Auto Avaliar.</p>
+      <div ref={cropPasteRef} tabIndex={0} role="button" onClick={()=>cropPasteRef.current?.focus()} onPaste={pasteOwnerCrop}
+       onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void readOwnerCrop(Array.from(e.dataTransfer.files).find(x=>x.type.startsWith('image/')));}}
+       className="rounded-lg border-2 border-dashed border-amber-500 bg-white p-4 text-center text-sm font-bold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
+       📋 Clique aqui e cole o recorte do CPF/CNPJ (Ctrl + V)
+      </div>
+     </section>}
     {vehicle&&<section className="space-y-3 rounded-xl border border-slate-200 p-4">
      <h3 className="font-black">Conferir identificação do veículo</h3>
      <p className="text-sm">{vehicle.brand||'Marca pendente'} · {vehicle.model||'Modelo pendente'} · {vehicle.yearManufacture||'?'}/{vehicle.yearModel||'?'} · {vehicle.km?.toLocaleString('pt-BR')||'KM não identificada'} km</p>
