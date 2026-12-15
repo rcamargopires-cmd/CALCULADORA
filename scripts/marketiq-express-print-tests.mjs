@@ -855,4 +855,14 @@ assert.ok(dual.includes('URL.revokeObjectURL(src)'),'Temporary previews are rele
 assert.ok(dual.includes('setVehicle(null);resetVerification()'),'Replacing an image invalidates previous verification');
 assert.ok(dual.includes('setDocPlate(\'\')'),'Replacing document clears stale plate');
 assert.ok(dual.includes('disabled={!doc||!auto||busy}'),'Both prints are required');
+assert.ok(dual.includes('const updateVehicle='),'Vehicle correction must be possible without repasting images');
+assert.ok(dual.includes("onChange={e=>updateVehicle({brand:e.target.value})}"),'Brand must be editable');
+assert.ok(dual.includes("onChange={e=>updateVehicle({model:e.target.value})}"),'Model/trim must be editable');
+assert.ok(dual.includes("onChange={e=>updateVehicle({yearModel:e.target.value.replace"),'Model year must be editable');
+assert.ok(dual.includes('updateVehicle({km:value'), 'Mileage must be editable');
+assert.ok(dual.includes("setConfirmed(false)"),'Editing invalidates previous manual confirmation');
+assert.ok(dual.includes("const missingFields=vehicle?["),'Missing OCR fields are identified');
+assert.ok(dual.includes("const blockers=["),'Show specific blockers rather than a generic error');
+assert.ok(dual.includes("blockers.map((message,i)"),'The operator sees what remains pending');
+assert.ok(dual.includes('blockers.length===0'),'No unsafe transfer while required fields are missing');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');
