@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {readExpressPrintLocally,readVehicleDocumentLocally} from '../services/marketIqExpressBrowserOcr';
 import {assessExpressCommercial, type ExpressVehicleExtract,type ExpressAssessment} from '../services/marketIqExpress';
+import {resolvedExpressBrand} from '../services/marketIqExpressFipeHandoff';
 
 type Origin='standard'|'simples';
 type Company={cnpj?:string;razao_social?:string;opcao_pelo_simples?:boolean|null;opcao_pelo_mei?:boolean|null;descricao_situacao_cadastral?:string};
@@ -26,6 +27,20 @@ const docNumber=(s:string,label:'CPF'|'CNPJ',n:number)=>{
   for(const value of numbers){
    const digits=onlyDigits(value);
    if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
+  }
+ }
+ // OCR can reorder two columns on a CRLV: the label may be far from
+ // the number. In that case accept only a uniquely formatted and checksum
+ // valid ID, with an explicit CPF/CNPJ heading somewhere in the document.
+ if(!candidates.length){
+  const hasHeading=label==='CPF'?/C\s*P\s*F/i.test(normalized):/C\s*N\s*P\s*J/i.test(normalized);
+  if(hasHeading){
+   const formatted=label==='CPF'?normalized.match(/\b\d{3}[., ]\d{3}[., ]\d{3}[-– ]\d{2}\b/g)||[]:
+    normalized.match(/\b\d{2}[., ]\d{3}[., ]\d{3}[\/ ]\d{4}[-– ]\d{2}\b/g)||[];
+   for(const value of formatted){
+    const digits=onlyDigits(value);
+    if(digits.length===n&&((n===11&&cpfValid(digits))||(n===14&&cnpjValid(digits))))candidates.push(digits);
+   }
   }
  }
  return [...new Set(candidates)].length===1?candidates[0]:'';
@@ -88,7 +103,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
    setCnpj(foundCnpj);setCpf(foundCpf);setDocPlate(foundPlate);
    setStatus('Lendo os dados do Auto Avaliar…');
    const item=await readExpressPrintLocally(auto,setStatus);
-   setVehicle(item);
+   setVehicle({...item,brand:resolvedExpressBrand(item.brand,item.model)});
    if(!foundCnpj&&!foundCpf)setError('Não consegui confirmar o CPF/CNPJ com segurança nesta foto. Amplie a região do proprietário na próxima captura ou digite o número na conferência abaixo. Não é necessário repetir o print do Auto Avaliar.');
    if(foundPlate&&item.plate&&foundPlate!==item.plate)setError('A placa do documento não coincide com a placa do Auto Avaliar. Confira os dois prints.');
   }catch(e:any){setError(String(e?.message||'Falha na leitura das imagens.'));}
@@ -123,7 +138,7 @@ export default function MarketIqDualCapturePilot({onClose,onApply}:Props){
  const missingFields=vehicle?[
   ...(!vehicle.brand.trim()?['marca']:[]),
   ...(!vehicle.model.trim()?['modelo e versão']:[]),
-  ...(!vehicle.yearModel||!/^(19|20)\\d{2}$/.test(vehicle.yearModel)?['ano modelo']:[]),
+  ...(!vehicle.yearModel||!/^(19|20)\d{2}$/.test(vehicle.yearModel)?['ano modelo']:[]),
   ...(vehicle.km===null||!Number.isInteger(vehicle.km)||vehicle.km<0||vehicle.km>999999?['quilometragem']:[]),
   ...(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(vehicle.plate)?['placa válida']:[])
  ]:[];
