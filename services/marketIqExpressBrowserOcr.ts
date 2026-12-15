@@ -330,10 +330,7 @@ export async function readVehicleDocumentLocally(file:File,onStatus:(status:stri
  const worker=await getWorker(onStatus);
  const result=await worker.recognize(image);
  const initial=result.data.text||'';
- // Keep the original text. Extra optical reads must never overwrite a legible number.
- if(/(?:C\\s*P\\s*F|C\\s*N\\s*P\\s*J)[^\\d]{0,80}\\d{3}/i.test(initial))
-  return initial.slice(0,24000);
- let additional='';
+ // Preserve the first reading and combine it with a magnified pass, even when OCR sees only part of a CPF.\n let additional='';
  try{
   const url=URL.createObjectURL(file);
   try{
