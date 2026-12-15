@@ -330,7 +330,8 @@ export async function readVehicleDocumentLocally(file:File,onStatus:(status:stri
  const worker=await getWorker(onStatus);
  const result=await worker.recognize(image);
  const initial=result.data.text||'';
- // Preserve the first reading and combine it with a magnified pass, even when OCR sees only part of a CPF.\n let additional='';
+ // Preserve the first reading and combine it with a magnified pass, even when OCR sees only part of a CPF.
+ let additional='';
  try{
   const url=URL.createObjectURL(file);
   try{
