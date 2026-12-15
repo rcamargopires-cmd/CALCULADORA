@@ -15,29 +15,38 @@ const cpfValid=(s:string)=>{
  return Number(d[9])===digit(9)&&Number(d[10])===digit(10);
 };
 const docNumber=(s:string,label:'CPF'|'CNPJ',n:number,allowUnlabelled=false)=>{
- // Correct common OCR confusion only inside structured owner IDs.
- const normalized=s.replace(/\\n/gi,'\n').toUpperCase().replace(/\r/g,'').replace(/[–—]/g,'-');
- const candidates:string[]=[];
+ // Parse only a labelled tax field in a full CRLV. The dedicated owner crop
+ // may use a unique, checksum-valid number even if the heading is unreadable.
+ const normalized=s.replace(/\\n/gi,'\n').toUpperCase().replace(/\r/g,'')
+  .replace(/[–—−]/g,'-').replace(/\u00a0/g,' ');
+ const heading=(label==='CPF'?/C\s*P\s*F/i:/C\s*N\s*P\s*J/i).test(normalized);
+ const candidates=new Set<string>();
+ const valid=(digits:string)=>digits.length===n&&(n===11?cpfValid(digits):cnpjValid(digits));
  const add=(raw:string)=>{
-  const digits=onlyDigits(raw.replace(/[OQ]/g,'0').replace(/[IL|]/g,'1')
-   .replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2').replace(/G/g,'6'));
-  if(digits.length===n&&(n===11?cpfValid(digits):cnpjValid(digits)))candidates.push(digits);
+  const cleaned=raw.replace(/[OQ]/g,'0').replace(/[IL|]/g,'1')
+   .replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2').replace(/G/g,'6');
+  const digits=onlyDigits(cleaned);
+  if(valid(digits))candidates.add(digits);
  };
- const hasHeading=(label==='CPF'?/C\s*P\s*F/i:/C\s*N\s*P\s*J/i).test(normalized);
  const formatted=label==='CPF'?
-  /\b[0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}\s*[- ]\s*[0-9OQIL|BSZG]{2}\b/g:
-  /\b[0-9OQIL|BSZG]{2}[., ][0-9OQIL|BSZG]{3}[., ][0-9OQIL|BSZG]{3}\s*[\/ ]\s*[0-9OQIL|BSZG]{4}\s*[- ]\s*[0-9OQIL|BSZG]{2}\b/g;
- if(hasHeading||allowUnlabelled)
-  for(const match of normalized.matchAll(formatted))add(match[0]);
- if(hasHeading){
+  /(?<![0-9A-Z])[0-9OQIL|BSZG]{3}\s*[.,]\s*[0-9OQIL|BSZG]{3}\s*[.,]\s*[0-9OQIL|BSZG]{3}\s*[- ]\s*[0-9OQIL|BSZG]{2}(?![0-9A-Z])/g:
+  /(?<![0-9A-Z])[0-9OQIL|BSZG]{2}\s*[.,]\s*[0-9OQIL|BSZG]{3}\s*[.,]\s*[0-9OQIL|BSZG]{3}\s*[/ ]\s*[0-9OQIL|BSZG]{4}\s*[- ]\s*[0-9OQIL|BSZG]{2}(?![0-9A-Z])/g;
+ if(heading||allowUnlabelled)
+  for(const hit of normalized.matchAll(formatted))add(hit[0]);
+ if(heading){
   const labels=label==='CPF'?/C\s*P\s*F(?:\s*\/\s*C\s*N\s*P\s*J)?/g:/C\s*N\s*P\s*J/g;
   for(const match of normalized.matchAll(labels)){
-   const next=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+125);
-   for(const line of next.split('\n').slice(0,4))
-    for(const value of line.matchAll(/(?<![0-9A-Z])[0-9OQIL|BSZG][0-9OQIL|BSZG.\/\- ]{9,22}[0-9OQIL|BSZG](?![0-9A-Z])/g))add(value[0]);
+   const following=normalized.slice((match.index||0)+match[0].length,(match.index||0)+match[0].length+95);
+   // OCR can wrap number groups, split lines or omit punctuation.
+   for(const hit of following.matchAll(/(?<![0-9A-Z])[0-9OQIL|BSZG](?:[0-9OQIL|BSZG]|[.,\/\-]|\s(?=[0-9OQIL|BSZG])){9,24}[0-9OQIL|BSZG](?![0-9A-Z])/g))add(hit[0]);
   }
  }
- return [...new Set(candidates)].length===1?candidates[0]:'';
+ if(allowUnlabelled&&!candidates.size){
+  // Last resort applies only to the explicitly supplied owner-number crop:
+  // exactly one candidate after checksum validation, never a RENAVAM guess.
+  for(const hit of normalized.matchAll(/(?<![0-9A-Z])[0-9OQIL|BSZG](?:[0-9OQIL|BSZG]|[.,\/\-]|\s(?=[0-9OQIL|BSZG])){9,24}[0-9OQIL|BSZG](?![0-9A-Z])/g))add(hit[0]);
+ }
+ return candidates.size===1?[...candidates][0]:'';
 };
 const cnpjValid=(s:string)=>{
  const d=onlyDigits(s);if(d.length!==14||/^(\d)\1+$/.test(d))return false;
