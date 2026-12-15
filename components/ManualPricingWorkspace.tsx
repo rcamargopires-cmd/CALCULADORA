@@ -36,6 +36,7 @@ import MarketIqQuickBuyerQuote from './MarketIqQuickBuyerQuote';
 import MarketIqAquaPilotPanel from './MarketIqAquaPilotPanel';
 import MarketIqExpressPrintPanel from './MarketIqExpressPrintPanel';
 import MarketIqDualCapturePilot from './MarketIqDualCapturePilot';
+import MarketIqConversationalCapture from './MarketIqConversationalCapture';
 import {decodeAutoAvaliarFavoriteHash,AUTOAVALIAR_FAVORITE_HASH_KEY} from '../services/marketIqAutoAvaliarFavorite';
 import MarketIqExpressHistoryCard from './MarketIqExpressHistoryCard';
 import type {ExpressVehicleExtract,ExpressAssessment} from '../services/marketIqExpress';
@@ -123,6 +124,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  const [aquaVehicle,setAquaVehicle]=useState<ConsultedVehicle|null>(null);
  const [expressOpen,setExpressOpen]=useState(false);
  const [dualCaptureOpen,setDualCaptureOpen]=useState(false);
+ const [dualReviewOpen,setDualReviewOpen]=useState(false);
  const [favoriteIncoming,setFavoriteIncoming]=useState<ExpressVehicleExtract|null>(null);
  const [favoriteCotacaoIncoming,setFavoriteCotacaoIncoming]=useState<ExpressVehicleExtract|null>(null);
  const [expressReview,setExpressReview]=useState<{vehicle:ExpressVehicleExtract;assessment:ExpressAssessment}|null>(null);
@@ -1037,7 +1039,8 @@ export default function ManualPricingWorkspace({user}:{user:User}){
  };
 
  return <>
- {dualCaptureOpen&&<MarketIqDualCapturePilot onClose={()=>setDualCaptureOpen(false)} onApply={acceptExpressPrint}/>}
+ {dualCaptureOpen&&<MarketIqConversationalCapture onClose={()=>setDualCaptureOpen(false)} onReview={()=>{setDualCaptureOpen(false);setDualReviewOpen(true);}}/>}
+ {dualReviewOpen&&<MarketIqDualCapturePilot onClose={()=>{setDualReviewOpen(false);setDualCaptureOpen(true);}} onApply={acceptExpressPrint}/>}
  {expressOpen&&<MarketIqExpressPrintPanel initialFavorite={favoriteIncoming} onClose={()=>{setExpressOpen(false);setFavoriteIncoming(null);}} onApply={acceptExpressPrint}
   history={saved} historyLoading={historyBusy} historyIncomplete={historyMore} historyError={historyError}/>}
  {aquaVehicle&&<MarketIqAquaPilotPanel scope={captureScope} vehicle={aquaVehicle} onClose={()=>setAquaVehicle(null)}/>}
@@ -1058,7 +1061,7 @@ export default function ManualPricingWorkspace({user}:{user:User}){
   </section>}
   <section aria-label="Avaliação fiscal por dois prints" className="space-y-2">
    <button type="button" onClick={()=>setDualCaptureOpen(true)} className="flex w-full items-center justify-between rounded-2xl border border-cyan-300 bg-[#10364a] px-5 py-4 text-left text-white shadow-sm hover:bg-[#155577]">
-    <span><span className="block text-lg font-black">📄 Avaliar com 2 prints · Piloto</span><span className="mt-1 block text-xs text-cyan-100">Documento do carro + Auto Avaliar · Verificação do Simples Nacional</span></span>
+    <span><span className="block text-lg font-black">💬 Conversar com o MOTYQ · Enviar prints</span><span className="mt-1 block text-xs text-cyan-100">Cole prints na conversa e receba um parecer · Conferência fiscal opcional</span></span>
     <span aria-hidden="true" className="text-xl">→</span>
    </button>
   </section>
