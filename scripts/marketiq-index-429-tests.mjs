@@ -55,7 +55,7 @@ assert.ok(ui.includes("disabled={autoLoading||!searchReady||marketCooldownActive
 assert.ok(ui.includes("A busca pode continuar indisponível após esse período"),'Never promise provider recovery');
 assert.ok(ui.includes("Abrir Webmotors para conferência manual"),'Webmotors fallback, not another source');
 assert.ok(ui.includes('Referência histórica disponível:'),'Historical reference still shown');
-assert.ok(ui.includes('marketReady?'),'Verified listings still determine definitive ceiling');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)'),'No formula changes');
-assert.ok(ui.includes('avg*.86*(repasse?.95:1)'),'No verified formula changes');
+assert.ok(ui.includes('marketReady&&fiscalConfirmed?'),'Verified listings and fiscal origin determine definitive ceiling');
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),'Preliminary fiscal ceiling guarded');
+assert.ok(ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),'Verified fiscal ceiling guarded');
 console.log('Motyq IQ index 429: one provider call, Retry-After, circuit breaker, browser cooldown, Webmotors fallback, FIPE/history preservation passed.');
