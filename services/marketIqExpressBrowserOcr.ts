@@ -367,7 +367,9 @@ export async function readVehicleDocumentLocally(file:File,onStatus:(status:stri
  * All pixels remain in memory on the user's browser.
  */
 export async function readOwnerNumberCropLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
- const first=await readVehicleDocumentLocally(file,onStatus);
+ let first='';
+ try{first=await readVehicleDocumentLocally(file,onStatus);}
+ catch{/* Enhanced crop pass can still recover text when initial OCR is empty. */}
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();
