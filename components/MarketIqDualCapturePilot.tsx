@@ -16,7 +16,7 @@ const cpfValid=(s:string)=>{
 };
 const docNumber=(s:string,label:'CPF'|'CNPJ',n:number,allowUnlabelled=false)=>{
  // Correct common OCR confusion only inside structured owner IDs.
- const normalized=s.toUpperCase().replace(/\r/g,'').replace(/[–—]/g,'-');
+ const normalized=s.toUpperCase().replace(/\\n/g,'\n').replace(/\r/g,'').replace(/[–—]/g,'-');
  const candidates:string[]=[];
  const add=(raw:string)=>{
   const digits=onlyDigits(raw.replace(/[OQ]/g,'0').replace(/[IL|]/g,'1')
