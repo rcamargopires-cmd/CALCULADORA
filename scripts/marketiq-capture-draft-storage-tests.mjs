@@ -103,6 +103,6 @@ assert.ok(workspace.includes('Rascunho salvo neste navegador por até'));
 assert.ok(workspace.includes("freshCaptureRef.current=null"),'A browser-return capture can be recognized once');
 assert.ok(!workspace.includes("setExtensionInbox([]);\\n   setExtensionNotice(validIncoming.length"),
  'Imported capture remains visible for review and subsequent restoration');
-assert.ok(workspace.includes('referenceAvg*.86*(repasse?.95:1)'));
-assert.ok(workspace.includes('avg*.86*(repasse?.95:1)'));
+assert.ok(workspace.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'));
+assert.ok(workspace.includes('fiscalConfirmed?ceilingFromMarket(avg):0'));
 console.log('Motyq IQ durable capture: plate/account isolation, 14d TTL, duplicates, safe pending restoration, explicit review persistence, dynamic 3-of-5 average and formulas passed.');
