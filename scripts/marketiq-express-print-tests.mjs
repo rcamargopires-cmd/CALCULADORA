@@ -886,5 +886,13 @@ assert.ok(dual.includes('const readOwnerCrop='),'Retry CPF OCR in a dedicated cr
 assert.ok(dual.includes('onPaste={pasteOwnerCrop}'),'Permit pasted cropped CPF/CNPJ image');
 assert.ok(dual.includes("setVehicle({...item,brand:resolvedExpressBrand(item.brand,item.model)})"),'Model-specific brand correction is proposed in the imported vehicle');
 assert.equal(tax.docNumber('NOME\\nEXEMPLO DE PROPRIETARIO\\nCPF/CNPJ\\n529.982.247-25','CPF',11),'52998224725','Read a valid CPF on CRLV with separated label');
+assert.equal(tax.docNumber('CPF / CNPJ\\n529.982.247-25','CPF',11),'52998224725','Owner ID beneath CRLV CPF/CNPJ heading');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n529.982.247-25','CPF',11,true),'52998224725','Owner crop may omit the heading');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n52998224725','CPF',11,true),'52998224725','Owner crop may omit punctuation');
+assert.equal(tax.docNumber('CPF/CNPJ\\nS29.982.247-25','CPF',11),'52998224725','OCR S versus 5 corrected only after checksum');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n529.982.247-26','CPF',11,true),'','Owner crop must reject invalid CPF');
+assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Unlabelled full document must never infer RENAVAM as CPF');
+assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('readOwnerNumberCropLocally'),'Owner crop should use local enhanced OCR');
+assert.ok(dual.includes('readOwnerNumberCropLocally(file,setStatus)'),'Owner crop must invoke enhanced OCR without repeating Auto Avaliar');
 assert.ok(src('services/marketIqExpressFipeHandoff.ts').includes("TIGGO"),'Distinctive Tiggo model can recover make');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');
