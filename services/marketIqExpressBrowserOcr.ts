@@ -320,7 +320,8 @@ export async function readExpressPrintLocally(file:File,onStatus:(status:string)
  return extracted;
 }
 
-/** Document OCR for the two-print fiscal desk pilot; runs locally only. */
+/** Read the vehicle ownership document locally. For wide photos, the document is
+ * often less than half the image; use a second, enlarged central region. */
 export async function readVehicleDocumentLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Envie imagem PNG, JPG ou WebP do documento.');
  if(file.size>12*1024*1024)throw new Error('Imagem acima do limite de 12 MB.');
@@ -328,6 +329,37 @@ export async function readVehicleDocumentLocally(file:File,onStatus:(status:stri
  const image=await toHighResolutionDataUrl(file);
  const worker=await getWorker(onStatus);
  const result=await worker.recognize(image);
- if(!result.data.text.trim())throw new Error('Não foi possível reconhecer o texto. Tente uma imagem mais nítida.');
- return result.data.text.slice(0,24000);
+ const initial=result.data.text||'';
+ // Keep the original text. Extra optical reads must never overwrite a legible number.
+ if(/(?:C\\s*P\\s*F|C\\s*N\\s*P\\s*J)[^\\d]{0,80}\\d{3}/i.test(initial))
+  return initial.slice(0,24000);
+ let additional='';
+ try{
+  const url=URL.createObjectURL(file);
+  try{
+   const photo=new Image();
+   await new Promise<void>((resolve,reject)=>{
+    photo.onload=()=>resolve();photo.onerror=()=>reject(new Error('Imagem inválida'));photo.src=url;
+   });
+   if(photo.naturalWidth>=650){
+    onStatus('Ampliando a área central do documento…');
+    const canvas=document.createElement('canvas');
+    const w=photo.naturalWidth,h=photo.naturalHeight;
+    // Covers documents held in front of the camera, without using a remote OCR service.
+    const x=w*.12,y=h*.09,cw=w*.78,ch=h*.83;
+    const scale=Math.min(3.5,3600/cw);
+    canvas.width=Math.round(cw*scale);canvas.height=Math.round(ch*scale);
+    const ctx=canvas.getContext('2d');
+    if(ctx){
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+     ctx.drawImage(photo,x,y,cw,ch,0,0,canvas.width,canvas.height);
+     const cropped=await worker.recognize(canvas.toDataURL('image/png'));
+     additional=cropped.data.text||'';
+    }
+   }
+  }finally{URL.revokeObjectURL(url);}
+ }catch{/* A failed enlargement must not erase the initial document read. */}
+ if(!(initial.trim()||additional.trim()))
+  throw new Error('Não foi possível reconhecer o texto. Recorte a área do proprietário ou digite o CPF/CNPJ na conferência.');
+ return [initial,additional].filter(Boolean).join('\\n').slice(0,24000);
 }
