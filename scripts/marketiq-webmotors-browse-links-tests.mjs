@@ -65,7 +65,7 @@ assert.ok(!ui.includes('href={item.url} target="_blank" rel="noopener noreferrer
  'No arbitrary indexed city links presented as local matches');
 assert.ok(ui.includes('O índice encontrou {indexedBrowsePages.length} página(s) da Webmotors'),
  'Index page count remains diagnostic without driving geography');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)'), 'Preliminary formula remains unchanged');
-assert.ok(ui.includes('avg*.86*(repasse?.95:1)'), 'Verified ceiling remains unchanged');
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'), 'Preliminary fiscal ceiling guarded');
+assert.ok(ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'), 'Verified fiscal ceiling guarded');
 assert.ok(api.includes('marketIqDeskSearchServer(req'), 'Existing market-search API remains unaffected');
 console.log('Motyq IQ Webmotors links: statewide SP, Sorocaba, capital, national, HB20 model/version, T-Cross family, motorcycle and no arbitrary Fortaleza pages passed.');
