@@ -516,6 +516,25 @@ export default async function handler(req: any, res: any) {
       })):[];
       const kind=['CPF','CNPJ'].includes(req.body?.ownerType)?req.body.ownerType:'unknown';
       const origin=['standard','simples'].includes(req.body?.origin)?req.body.origin:'unknown';
+      // Keep all monetary calculations deterministic. The model must not
+      // interpolate numbers from earlier examples or mix FIPE and user quotes.
+      const brl=(value:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(value);
+      const fipe=vehicle.fipeReference!==null&&vehicle.fipeReference>0?vehicle.fipeReference:null;
+      // Operator-reported values are suggestions, not verified Webmotors listings.
+      const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\\n');
+      const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\\n]{0,65}?R\\$\\s*([0-9]{1,3}(?:\\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
+      const parseBr=(raw:string)=>Number(raw.replace(/\\./g,'').replace(',','.'));
+      const informed=refs.length?parseBr(refs[refs.length-1][1]):null;
+      const validInformed=informed!==null&&Number.isFinite(informed)&&informed>=1000&&informed<=3000000?informed:null;
+      const makeScenario=(base:number,kind:string)=>({
+        fonte:kind,referencia:brl(base),
+        desconto26:brl(base*.74),desconto15:brl(base*.85),
+        repasse15menos8mil:brl(base*.85-8000)
+      });
+      const scenarios=[
+        ...(validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
+        ...(fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
+      ];
       // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
       const prompt=[
        'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
@@ -529,11 +548,13 @@ export default async function handler(req: any, res: any) {
        'Transmissão não inclui documentos do proprietário. Não solicite CPF em texto nem repita informações pessoais.',
        'Regra comercial operacional: câmbio automatizado (Dualogic, I-Motion, Easytronic, Powershift) e quilometragem muito alta apontam para REPASSE, nunca confundir com automático convencional ou CVT.',
        'Nunca trate MÉDIA de anúncios como se fosse o MENOR anúncio comparável e validado. Quando o usuário informar uma média, identifique claramente como média não verificada, mostre cálculos apenas ilustrativos e não recomende preço máximo definitivo.',
-       'CRÍTICO SOBRE DESCONTOS: regras de 18% (PF/PJ fora do Simples) e 26% (PJ do Simples) são critérios internos de compra e não impostos. Se regime Simples for confirmado, é INCOERENTE apresentar só desconto comercial de 15% como teto recomendado, omitindo 26%. Se operador não confirmou como as duas regras se relacionam (substituem-se ou se acumulam), mostre claramente as alternativas separadas e PERGUNTE qual regra governa aquela operação; não escolha nem some percentuais sozinho. Se referência informada for R$ 129.000, 26% isolados dão R$ 95.460 e 15% isolados dão R$ 109.650, mas nenhum é teto final sem validação.',
+       'CRÍTICO: 18%/26% são critérios internos de compra, não impostos legais. Se a regra do Simples for informada, não apresente somente o desconto de 15% como recomendação. Se os critérios 15% e 26% não estiverem conciliados, explique conflito e peça confirmação sobre qual governa a operação. Não some percentuais por conta própria.',
        'O desconto comercial histórico showroom é 15% da referência e depois custos de preparo. No repasse histórico, é 15% da referência e R$ 8.000 fixos, com os gastos apenas informados, não subtraídos. Mostre essas contas somente como CENÁRIOS, jamais como recomendação final quando houver regra fiscal interna diferente ou conflito. Nunca misture descontos na mesma fórmula sem definição explícita da Mesa.',
        'Se referência de mercado exceder a FIPE, sinalize a regra da Mesa de considerar a FIPE; se menor, priorize o menor anúncio verificável, não a média. Informe se os gastos de preparação ainda não foram confirmados.',
        'Se o operador informar preço de venda e custo, calcular margem aritmética e alertar se custos não foram informados. Sempre indicar premissas, sem inventar preço de anúncio.',
        'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
+       'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
+       'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
        'Sem acesso à internet em tempo real nesta chamada. Não diga que consultou anúncios.',
        'Veículo: '+JSON.stringify(vehicle),
        'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
