@@ -61,9 +61,16 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     setProgress('Lendo os prints no navegador…');
     // Document is identified by CPF/CNPJ fields, independent of upload order.
     const scans=await Promise.all(uploaded.map(f=>readVehicleDocumentLocally(f,setProgress).catch(() =>'')));
-    let docIndex=scans.findIndex(x=>/CPF\s*\/\s*CNPJ|CPF|PROPRIET[ÁA]RIO|NOME DO PROPRIET[ÁA]RIO/i.test(x));
-    if(docIndex<0&&uploaded.length===2)docIndex=0;
-    const vehicleIndex=uploaded.length===2?(docIndex===0?1:0):-1;
+    // Auto Avaliar sometimes includes a customer's CPF in the sidebar.
+    // Identify the vehicle card by its own headings before detecting an owner document.
+    let vehicleIndex=scans.findIndex(x=>/AUTO\s*AVALIAR|NOTAS DA AVALIA[ÇC][ÃA]O|ITENS AVALIADOS|REFER[ÊE]NCIAS[\s\S]{0,80}FIPE/i.test(x));
+    let docIndex=scans.findIndex((x,i)=>i!==vehicleIndex&&/CPF\s*\/\s*CNPJ|PROPRIET[ÁA]RIO|NOME DO PROPRIET[ÁA]RIO/i.test(x));
+    if(uploaded.length===2){
+     if(vehicleIndex<0&&docIndex>=0)vehicleIndex=docIndex===0?1:0;
+     if(docIndex<0&&vehicleIndex>=0)docIndex=vehicleIndex===0?1:0;
+     if(vehicleIndex<0&&docIndex<0){docIndex=0;vehicleIndex=1;}
+    }
+    if(uploaded.length===1&&vehicleIndex<0&&docIndex<0)vehicleIndex=0;
     if(docIndex>=0){
      const enhanced=await readOwnerNumberCropLocally(uploaded[docIndex],setProgress).catch(()=>scans[docIndex]);
      const found=identifyOwner(enhanced);
@@ -75,10 +82,6 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     if(vehicleIndex>=0){
      setProgress('Conferindo os dados do Auto Avaliar…');
      v=await readExpressPrintLocally(uploaded[vehicleIndex],setProgress);
-     v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
-     setVehicle(v);
-    }else if(uploaded.length===1&&docIndex<0){
-     v=await readExpressPrintLocally(uploaded[0],setProgress);
      v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
      setVehicle(v);
     }
