@@ -71,6 +71,18 @@ export function rankWebmotorsCandidates(
    knownBrand(parts[1])!==targetBrand||code(parts[2])!==targetModel){
    fail('Marca ou modelo incompatível');continue;
   }
+  // Platinum is not Platinum Safety. Avoid approving a cheaper different trim.
+  const targetVersion=slug(vehicle.model);
+  const listingVersion=slug(parts.slice(3,-1).join(' '));
+  if(targetBrand==='hyundai'&&targetModel==='hb20'&&targetVersion.includes('platinum')){
+   if(!listingVersion.includes('platinum')||
+      (targetVersion.includes('safety')!==listingVersion.includes('safety'))){
+    fail('Platinum / Platinum Safety não são versões equivalentes');continue;
+   }
+   if(targetVersion.includes('tgdi')&&!listingVersion.includes('tgdi')){
+    fail('Motorização TGDI incompatível');continue;
+   }
+  }
   const price=number(ad.price),km=number(ad.km);
   if(price<1000||price>2000000||!Number.isFinite(km)||km<=0||km>999999){
    fail('Preço ou KM ausente/inválida');continue;
