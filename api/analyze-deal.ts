@@ -535,6 +535,21 @@ export default async function handler(req: any, res: any) {
         ...(validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
         ...(fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
       ];
+      // Unverified public index is supplementary evidence, never a live quotation.
+      // Only allow individual Webmotors links; never trust client-supplied data as verified.
+      const marketCandidates=(Array.isArray(req.body?.marketCandidates)?req.body.marketCandidates:[])
+        .slice(0,5).flatMap((candidate:any)=>{
+          try{
+            const url=new URL(String(candidate?.url||''));
+            const parts=url.pathname.split('/').filter(Boolean);
+            if(url.protocol!=='https:'||!['webmotors.com.br','www.webmotors.com.br'].includes(url.hostname)||
+              parts[0]!=='comprar'||parts.length<5||!/^\\d{7,}$/.test(parts[parts.length-1]))return [];
+            const price=Number(candidate.price),km=Number(candidate.km),year=Number(candidate.year);
+            if(!Number.isFinite(price)||price<1000||price>2000000||!Number.isFinite(km)||km<1||km>999999||
+              !Number.isInteger(year)||year!==Number(vehicle.yearModel))return [];
+            return [{title:clean(candidate.title,110),price,km,year,url:url.origin+url.pathname,status:'INDEXADO / NÃO VERIFICADO'}];
+          }catch{return [];}
+        });
       // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
       const prompt=[
        'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
@@ -555,6 +570,8 @@ export default async function handler(req: any, res: any) {
        'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
        'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
        'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
+       'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
+       'Se houver candidatos, informe que são apenas links indexados, ordene menor preço primeiro, nunca afirme que estão ativos ou que são da mesma versão sem confirmação. Eles não autorizam aprovação automática do teto; a consulta individual pelo operador é obrigatória.',
        'Sem acesso à internet em tempo real nesta chamada. Não diga que consultou anúncios.',
        'Veículo: '+JSON.stringify(vehicle),
        'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
