@@ -521,9 +521,9 @@ export default async function handler(req: any, res: any) {
       const brl=(value:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(value);
       const fipe=vehicle.fipeReference!==null&&vehicle.fipeReference>0?vehicle.fipeReference:null;
       // Operator-reported values are suggestions, not verified Webmotors listings.
-      const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\\n');
-      const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\\n]{0,65}?R\\$\\s*([0-9]{1,3}(?:\\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
-      const parseBr=(raw:string)=>Number(raw.replace(/\\./g,'').replace(',','.'));
+      const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\n');
+      const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\n]{0,65}?R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
+      const parseBr=(raw:string)=>Number(raw.replace(/\./g,'').replace(',','.'));
       const informed=refs.length?parseBr(refs[refs.length-1][1]):null;
       const validInformed=informed!==null&&Number.isFinite(informed)&&informed>=1000&&informed<=3000000?informed:null;
       const makeScenario=(base:number,kind:string)=>({
