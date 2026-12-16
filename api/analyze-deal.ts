@@ -522,7 +522,9 @@ export default async function handler(req: any, res: any) {
       const fipe=vehicle.fipeReference!==null&&vehicle.fipeReference>0?vehicle.fipeReference:null;
       // The FIPE is not an achievable resale price for extreme mileage.
       // Never turn FIPE into a provisional purchase ceiling in that case.
-      const highMileage=vehicle.km!==null&&vehicle.km>=150000;
+      const repasseByMileage=vehicle.km!==null&&vehicle.km>70000;
+      const criticalMileage=vehicle.km!==null&&vehicle.km>120000;
+      const highMileage=repasseByMileage;
       // No credible car appraisal when screenshot OCR missed model or mileage.
       // A FIPE amount on its own does not establish identity or usability.
       const carIdentityReady=Boolean(
@@ -549,7 +551,7 @@ export default async function handler(req: any, res: any) {
       });
       const scenarios=[
         ...(carIdentityReady&&validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
-        ...(carIdentityReady&&!highMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
+        ...(carIdentityReady&&!repasseByMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
       ];
       // Unverified public index is supplementary evidence, never a live quotation.
       // Only allow individual Webmotors links; never trust client-supplied data as verified.
@@ -590,7 +592,7 @@ export default async function handler(req: any, res: any) {
        'A FIPE extraída do print é apenas secundária; menor anúncio comparável válido Webmotors SP é referência principal, mas NÃO está disponível nesta conversa.',
        'Para cotação futura, excluir locadoras, leilão, sinistro, blindados, anúncios vencidos e versões/anos incomparáveis.',
        'Não invente menor preço de mercado, disponibilidade, fonte ou valor pago. Sem anúncio confirmado, não apresente teto de compra como DEFINITIVO. Pode calcular cenário provisório se o usuário informar o preço de venda estimado, ou se FIPE estiver disponível, deixando muito explícito que FIPE não valida liquidez.',
-       'Regras internas de desconto de compra da Mesa (NÃO são alíquotas de imposto): pessoa física ou PJ fora do Simples 18%, PJ do Simples 26%, somente quando regime estiver confirmado. Nunca chamar 18% e 26% de CBS, IBS ou alíquotas legais.',
+       'Regras internas de 18% para PF/PJ fora do Simples e 26% para PJ Simples não são impostos legais. NUNCA mostre o cenário de 26% como apropriado se a titularidade fiscal ainda é desconhecida. Não confundir critério interno de compra com tributação CBS/IBS. A relação dos 18%/26% com os 15% operacionais continua pendente de definição comercial.',
        'Não classificar uma PJ sem consulta oficial do Simples. Não afirmar confirmação fiscal se o status estiver pendente.',
        'Transmissão não inclui documentos do proprietário. Não solicite CPF em texto nem repita informações pessoais.',
        'Regra comercial operacional: câmbio automatizado (Dualogic, I-Motion, Easytronic, Powershift) e quilometragem muito alta apontam para REPASSE, nunca confundir com automático convencional ou CVT.',
@@ -604,8 +606,8 @@ export default async function handler(req: any, res: any) {
        'IDENTIFICAÇÃO DO VEÍCULO PARA PREÇO: '+JSON.stringify({carIdentityReady,missingVehicleFields}),
        'REGRA OBRIGATÓRIA: se carIdentityReady=false, NÃO apresente nenhum cenário de compra, repasse ou desconto em reais, mesmo com FIPE presente. Diga explicitamente quais dados estão ausentes e solicite um print mais completo do Auto Avaliar, ou que o operador informe modelo, ano e KM. Não infira modelo do histórico nem da FIPE. Essa limitação não impede responder perguntas gerais sem veículo.',
        'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
-       'GUARDA DE ALTA QUILOMETRAGEM: '+JSON.stringify({highMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
-       'Com quilometragem acima de 150 mil, não apresente valores calculados apenas sobre a FIPE nem exponha a expressão highMileage. Oriente REPASSE e indique que o teto só pode ser calculado com referência realista de revenda; se o usuário trouxer um preço, faça cenário identificado como não confirmado. Não pergunte ao usuário por um valor de mercado se a pesquisa ainda puder ser feita, primeiro informe o resultado da busca.',
+       'DIRETRIZ DA FROTA: '+JSON.stringify({repasseByMileage,criticalMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
+       'REGRA DA FROTA: até 70.000 km a classe inicial pode ser SHOWROOM; de 70.001 a 120.000 km é classe D e indicação REPASSE; acima de 120.000 km é classe E e indicação REPASSE crítico. Se repasseByMileage=true, nunca mostre valores de compra calculados somente pela FIPE, inclusive quando KM for 144.837. Só calcule cenário de repasse sobre preço realista de revenda explicitamente informado pelo operador. Não expose flags internas ou JSON. Gastos de repasse são informados, não subtraídos. Primeiro relate o resultado real da pesquisa, sem inventar anúncios.',
        'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
        'PREÇOS INDICATIVOS DE VITRINES INDEXADAS, NÃO VERIFICADOS: '+JSON.stringify(marketIndicative),
        'Se houver preços indicativos de vitrines, cite apenas como faixa preliminar e nunca como preço realizável ou teto de compra; estão sujeitos a anúncios vencidos e inconsistências. Não afirme que a pesquisa retornou vazia se houver referências indicativas. Oriente cotar repasse com lojistas antes de concluir o valor.',
