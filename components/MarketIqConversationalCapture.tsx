@@ -3,8 +3,10 @@ import {auth} from '../firebase';
 import {readVehicleDocumentLocally,readExpressPrintLocally,readOwnerNumberCropLocally} from '../services/marketIqExpressBrowserOcr';
 import {resolvedExpressBrand} from '../services/marketIqExpressFipeHandoff';
 import {assessExpressCommercial,type ExpressVehicleExtract} from '../services/marketIqExpress';
+import {rankWebmotorsCandidates,type ShortlistEntry} from '../services/marketIqWebmotorsShortlist';
 
-type Message={role:'assistant'|'user';text:string;images?:string[]};
+type Message={role:'assistant'|'user';text:string;images?:string[];links?:ShortlistEntry[]};
+type MarketContext={searchedAt:string;ads:ShortlistEntry[];warning:string};
 type Props={onClose:()=>void;onReview:()=>void};
 const digits=(s:string)=>s.replace(/\D/g,'');
 const cpfValid=(s:string)=>{const d=digits(s);if(d.length!==11||/^(\d)\1+$/.test(d))return false;
@@ -26,6 +28,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
  const [vehicle,setVehicle]=useState<ExpressVehicleExtract|null>(null),[ownerType,setOwnerType]=useState<'CPF'|'CNPJ'|'unknown'>('unknown');
  const [fiscalStatus,setFiscalStatus]=useState(''),[origin,setOrigin]=useState<'standard'|'simples'|'unknown'>('unknown');
  const [error,setError]=useState('');
+ const [market,setMarket]=useState<MarketContext|null>(null);
  const scroll=useRef<HTMLDivElement>(null),composer=useRef<HTMLTextAreaElement>(null);
  useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'});},[messages,progress]);
  const receive=(file:File|undefined)=>{if(!file)return;if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>12*1024*1024){setError('Use uma imagem PNG, JPG ou WebP com até 12 MB.');return;}
@@ -33,7 +36,26 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
  };
  const paste=(e:React.ClipboardEvent<HTMLTextAreaElement>)=>{const image=Array.from(e.clipboardData.items).find(x=>x.type.startsWith('image/'))?.getAsFile();if(image){e.preventDefault();receive(image);}};
  const chooseText=(value:string)=>value.trim().slice(0,800);
- const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown')=>{
+ const fetchMarket=async(v:ExpressVehicleExtract):Promise<MarketContext>=>{
+  const user=auth.currentUser;
+  if(!user)throw new Error('Entre na sua conta do MOTYQ para pesquisar anúncios.');
+  if(!v.brand.trim()||!v.model.trim()||!Number(v.yearModel)||!v.km)
+   throw new Error('Para pesquisar, preciso da marca, versão, ano-modelo e quilometragem do print.');
+  const token=await user.getIdToken();
+  const response=await fetch('/api/marketiq-market-scan',{
+   method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+   body:JSON.stringify({action:'desk_market_search',brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car'})
+  });
+  const body=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(String(body.error||'A pesquisa de mercado não respondeu.'));
+  const shortlist=rankWebmotorsCandidates(Array.isArray(body.ads)?body.ads:[],{
+   brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference
+  });
+  return {searchedAt:String(body.searchedAt||new Date().toISOString()),
+   ads:shortlist.topFive,warning:'Candidatos indexados, não verificados em tempo real. Exigem confirmação da loja, versão, procedência, preço e disponibilidade.'};
+ };
+ const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific/i.test(value);
+ const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null)=>{
   const token=await auth.currentUser?.getIdToken();
   if(!token)throw new Error('Faça login no MOTYQ para usar a conversa.');
   const safeVehicle=v?{brand:v.brand,model:v.model,yearManufacture:v.yearManufacture,yearModel:v.yearModel,km:v.km,
@@ -43,7 +65,8 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const history=messages.filter(m=>m.text).slice(-6).map(m=>({role:m.role,text:m.text.slice(0,1000)}));
   const reply=await fetch('/api/analyze-deal?action=iq-chat',{
    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
-   body:JSON.stringify({vehicle:safeVehicle,question,history,ownerType:kind,fiscalStatus:taxStatus,origin:mode})
+   body:JSON.stringify({vehicle:safeVehicle,question,history,ownerType:kind,fiscalStatus:taxStatus,origin:mode,
+    marketCandidates:marketInfo?.ads.map(ad=>({title:ad.title,price:ad.price,km:ad.km,year:ad.year,url:ad.url}))||[],marketSearchedAt:marketInfo?.searchedAt||''})
   });
   const result=await reply.json().catch(()=>({}));
   if(!reply.ok)throw new Error(String(result.error||'Não consegui obter a resposta da IA agora.'));
@@ -91,10 +114,20 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     }
    }
    const assessment=v?assessExpressCommercial(v,{demandConfirmed:false,stockZeroConfirmed:false}):null;
+   let marketInfo:MarketContext|null=market;
+   let marketWarning='';
+   if(v&&wantsMarket(question)){
+    setProgress('Buscando candidatos na Webmotors · resultados indexados…');
+    try{marketInfo=await fetchMarket(v);setMarket(marketInfo);}
+    catch(e:any){marketWarning=String(e?.message||'Fonte de mercado indisponível');marketInfo=null;}
+   }
    setProgress('Preparando o parecer do MOTYQ…');
-   const reply=await askAi(v,question,kind,tax,mode);
+   const reply=await askAi(v,question,kind,tax,mode,marketInfo);
    const note=assessment?.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
-   setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')}]);
+   const marketNote=marketWarning?'\n\nPesquisa preliminar indisponível: '+marketWarning:
+    marketInfo&&wantsMarket(question)&&!marketInfo.ads.length?'\n\nNão encontrei candidatos compatíveis para validar o menor preço.':'';
+   setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')+marketNote,
+    links:marketInfo&&wantsMarket(question)?marketInfo.ads:undefined}]);
   }catch(e:any){setMessages(prev=>[...prev,{role:'assistant',text:'Não consegui concluir essa resposta: '+String(e?.message||'erro de leitura')+'. Você pode reenviar apenas o print que faltou ou usar a conferência fiscal.'}]);}
   finally{setBusy(false);setProgress('');}
  };
@@ -110,6 +143,12 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     <div className={'max-w-[88%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed '+(m.role==='user'?'bg-[#155b70] text-white':'border border-slate-200 bg-white text-slate-900 shadow-sm')}>
      {m.images&&<div className="mb-2 flex flex-wrap gap-2">{m.images.map((src,j)=><img key={j} src={src} alt={'Print '+(j+1)} className="max-h-32 max-w-40 rounded-lg object-contain"/>)}</div>}
      {m.text}
+     {m.links&&m.links.length>0&&<div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+      <p className="text-xs font-bold">Candidatos Webmotors indexados, não confirmados</p>
+      {m.links.map(ad=><a key={ad.id} href={ad.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg border border-cyan-200 bg-cyan-50 p-2 text-cyan-950 underline">
+       {ad.price.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0})} · {ad.km.toLocaleString('pt-BR')} km · ano {ad.year} · conferir anúncio
+      </a>)}
+     </div>}
     </div>
    </div>)}
    {progress&&<p className="text-sm text-cyan-800">{progress}</p>}
@@ -123,7 +162,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
      placeholder="Pergunte qualquer coisa ou cole prints com Ctrl + V…" rows={2} className="max-h-28 min-h-12 flex-1 resize-none outline-none" disabled={busy}/>
     <button type="button" disabled={busy||(!files.length&&!draft.trim())} onClick={()=>void send()} className="rounded-lg bg-[#14627d] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">Enviar</button>
    </div>
-   <p className="text-[11px] text-slate-500">Os prints e documentos são lidos no navegador. A IA recebe apenas dados extraídos do veículo e o texto da conversa, sem o CPF/CNPJ ou imagem do documento. Preços de anúncios não são verificados automaticamente nesta conversa.</p>
+   <p className="text-[11px] text-slate-500">Os prints e documentos são lidos no navegador. A IA recebe apenas dados extraídos do veículo e o texto da conversa, sem o CPF/CNPJ ou imagem do documento. O Copilot pode pesquisar candidatos indexados da Webmotors, mas anúncios precisam ser conferidos antes de definir teto definitivo.</p>
   </div>
  </section></div>;
 }
