@@ -51,7 +51,10 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    body:JSON.stringify({action:'desk_market_search',brand:v.brand,model:v.model,year:Number(v.yearModel),yearManufacture:Number(v.yearManufacture),km:v.km,vehicleType:'car'})
   });
   const body=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(String(body.error||'A pesquisa de mercado não respondeu.'));
+  // A 429/503 from the public index does NOT mean the Webmotors has no cars.
+  // Continue once through the existing grounded MarketScan fallback.
+  const firstError=!response.ok?String(body.error||'Serviço de indexação indisponível'):'';
+  const firstCode=!response.ok?String(body.code||'MARKET_SOURCE_UNAVAILABLE'):'';
   const indicative=(Array.isArray(body.ads)?body.ads:[]).flatMap((item:any)=>{
    if(item?.catalog!==true||item?.source!=='webmotors')return [];
    const price=Number(item.price),km=Number(item.km),year=Number(item.year);
@@ -77,8 +80,13 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:(v.yearManufacture&&v.yearManufacture!==v.yearModel?v.yearManufacture+'/'+v.yearModel:v.yearModel),
     km:v.km,fipe:v.fipeReference||0,storeName:'Sorocaba, SP'})
   });
-  if(!second.ok)return {searchedAt:new Date().toISOString(),ads:[],
-   browseUrl,indicative,warning:'O índice não encontrou anúncios individuais e a busca alternativa ficou indisponível.'};
+  if(!second.ok){
+   const fallbackBody=await second.json().catch(()=>({}));
+   const reason=String(fallbackBody.error||'Busca alternativa indisponível').slice(0,150);
+   return {searchedAt:new Date().toISOString(),ads:[],browseUrl,indicative,
+    warning:(firstError?'O índice público falhou ('+firstCode+'): '+firstError+'. ':'O índice não encontrou anúncios individuais. ')+
+      'A segunda busca também não respondeu: '+reason+'. Isso NÃO significa que não existem anúncios na Webmotors.'};
+  }
   const secondary=await second.json().catch(()=>({}));
   const entries=(Array.isArray(secondary.comparables)?secondary.comparables:[]).flatMap((ad:any)=>{
    try{
@@ -99,7 +107,8 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const fallback=rankWebmotorsCandidates(entries,{
     brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference});
   return {searchedAt:new Date().toISOString(),ads:fallback.topFive,indicative,browseUrl,
-   warning:'Busca alternativa por índice público, sem confirmação de anúncio ativo. Só candidatos exatos de SP entram na lista preliminar.'};
+   warning:(firstError?'Índice público indisponível ('+firstCode+'): '+firstError+'. ':'')+
+     'Busca alternativa concluída, mas anúncios não estão confirmados em tempo real. Somente versões exatas de SP podem ser usadas como candidatos.'};
  };
  const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific|parecer|compra|repasse/i.test(value);
  const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null,marketStatus='')=>{
@@ -184,7 +193,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    if(v&&wantsMarket(question)){
     setProgress('Buscando candidatos na Webmotors · resultados indexados…');
     try{marketInfo=await fetchMarket(v);setMarket(marketInfo);
-      marketStatus=marketInfo.ads.length?'Somente candidatos INDEXADOS, sem confirmação em tempo real':marketInfo.indicative.length?'Vitrines indexadas com preços INDICATIVOS, sem anúncio individual confirmado':'Nenhum candidato individual comparável encontrado';}
+      marketStatus=(marketInfo.ads.length?'Anúncios individuais INDEXADOS, sem confirmação em tempo real. ':marketInfo.indicative.length?'Vitrines com preços INDICATIVOS, não anúncios individuais. ':'Sem anúncios individuais aprovados na busca automática. ')+marketInfo.warning;}
     catch(e:any){marketWarning=String(e?.message||'Fonte de mercado indisponível');marketInfo=null;marketStatus='Falha na pesquisa: '+marketWarning;}
    }
    setProgress('Preparando o parecer do MOTYQ…');
@@ -194,8 +203,8 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
        ? 'Destino indicado: REPASSE pela quilometragem. A nota de condição baixa exige inspeção e levantamento de gastos antes de fechar a oferta.'
        : 'Destino indicado: REPASSE pela quilometragem. O valor de compra depende de uma referência realista de revenda.')
     : assessment?.needsReview?'A classificação comercial e os custos ainda exigem conferência da Mesa.':'';
-   const marketNote=marketWarning?'\n\nNão consegui obter anúncios individuais: '+marketWarning+'. Deixei abaixo a pesquisa Webmotors SP, já ordenada por menor preço, para conferência.':
-    marketInfo&&wantsMarket(question)&&!marketInfo.ads.length?'\n\nNenhum candidato individual compatível confirmado. Abaixo está a pesquisa Webmotors SP por menor preço, para conferência.':'';
+   const marketNote=marketWarning?'\n\nA consulta de mercado falhou: '+marketWarning+'. Abaixo está o link direto para pesquisa da Webmotors SP.':
+    marketInfo&&wantsMarket(question)&&!marketInfo.ads.length?'\n\nSituação da pesquisa: '+marketInfo.warning+'\n\nA pesquisa Webmotors SP por menor preço está no link abaixo.':'';
    setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')+marketNote,
     links:marketInfo&&wantsMarket(question)?marketInfo.ads:undefined,
     indicative:marketInfo&&wantsMarket(question)?marketInfo.indicative:undefined,
