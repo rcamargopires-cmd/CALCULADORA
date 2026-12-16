@@ -1546,7 +1546,7 @@ const marketModelParts=(model:string)=>{
    tokens[0]?.length===1&&tokens[1]&&/^[a-z]{3,}$/.test(tokens[1])
  );
  const family=hyphenFamily?tokens[0]+'-'+tokens[1]:(tokens[0]||'');
- const stop=new Set(['flex','auto','automatico','manual','turbo','diesel','gasolina','motor','hibrido','eletrico','gas','aut','sedan','hatch','tsi','tdi','cv','cvts','cvtt']);
+ const stop=new Set(['flex','auto','automatico','manual','turbo','diesel','gasolina','motor','hibrido','eletrico','gas','aut','sedan','hatch','tsi','tdi','cv','cvts','cvtt','tgdi','gdi','mpi','at6','at','tgi']);
  const trim=tokens.slice(hyphenFamily?2:1).find(t=>t.length>=4&&!stop.has(t))||'';
  return {family,trim};
 };
