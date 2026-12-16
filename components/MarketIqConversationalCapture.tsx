@@ -48,7 +48,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const browseUrl=withWebmotorsOrder(browse.versionUrl||browse.modelUrl,'lowest-price')||undefined;
   const response=await fetch('/api/marketiq-market-scan',{
    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
-   body:JSON.stringify({action:'desk_market_search',brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car'})
+   body:JSON.stringify({action:'desk_market_search',brand:v.brand,model:v.model,year:Number(v.yearModel),yearManufacture:Number(v.yearManufacture),km:v.km,vehicleType:'car'})
   });
   const body=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(String(body.error||'A pesquisa de mercado não respondeu.'));
@@ -74,7 +74,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   // returns no compatible individual ads. It remains a lead-only source.
   const second=await fetch('/api/marketiq-market-scan',{
    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
-   body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:v.yearModel,
+   body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:(v.yearManufacture&&v.yearManufacture!==v.yearModel?v.yearManufacture+'/'+v.yearModel:v.yearModel),
     km:v.km,fipe:v.fipeReference||0,storeName:'Sorocaba, SP'})
   });
   if(!second.ok)return {searchedAt:new Date().toISOString(),ads:[],
