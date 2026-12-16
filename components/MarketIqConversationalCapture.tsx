@@ -51,8 +51,38 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const shortlist=rankWebmotorsCandidates(Array.isArray(body.ads)?body.ads:[],{
    brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference
   });
-  return {searchedAt:String(body.searchedAt||new Date().toISOString()),
+  if(shortlist.topFive.length) return {searchedAt:String(body.searchedAt||new Date().toISOString()),
    ads:shortlist.topFive,warning:'Candidatos indexados, não verificados em tempo real. Exigem confirmação da loja, versão, procedência, preço e disponibilidade.'};
+  // Second pass: reuse the existing grounded MarketScan when the public index
+  // returns no compatible individual ads. It remains a lead-only source.
+  const second=await fetch('/api/marketiq-market-scan',{
+   method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+   body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:v.yearModel,
+    km:v.km,fipe:v.fipeReference||0,storeName:'Sorocaba, SP'})
+  });
+  if(!second.ok)return {searchedAt:new Date().toISOString(),ads:[],
+   warning:'O índice não encontrou anúncios individuais e a busca alternativa ficou indisponível.'};
+  const secondary=await second.json().catch(()=>({}));
+  const entries=(Array.isArray(secondary.comparables)?secondary.comparables:[]).flatMap((ad:any)=>{
+   try{
+    const url=new URL(String(ad.url||''));
+    const parts=url.pathname.split('/').filter(Boolean);
+    const price=Number(ad.price),km=Number(ad.km),year=Number(ad.year);
+    const loc=String(ad.location||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    // No cross-state or merely similar variants are offered to the operator.
+    if(url.protocol!=='https:'||!['webmotors.com.br','www.webmotors.com.br'].includes(url.hostname)||
+      parts[0]!=='comprar'||parts.length<5||!/^\d{7,}$/.test(parts[parts.length-1])||
+      ad.matchType!=='exact'||year!==Number(v.yearModel)||
+      !/(?:\bsp\b|sao paulo|sorocaba|campinas|santos|ribeirao preto|jundiai)/.test(loc)||
+      !Number.isFinite(price)||price<1000||!Number.isFinite(km)||km<1||
+      Math.abs(km-v.km!)>(v.km!>=150000?60000:30000))return [];
+    return [{source:'webmotors',title:String(ad.title||'Anúncio Webmotors'),price,km,url:url.origin+url.pathname,status:'pending'}];
+   }catch{return [];}
+  });
+  const fallback=rankWebmotorsCandidates(entries,{
+    brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference});
+  return {searchedAt:new Date().toISOString(),ads:fallback.topFive,
+   warning:'Busca alternativa por índice público, sem confirmação de anúncio ativo. Só candidatos exatos de SP entram na lista preliminar.'};
  };
  const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific|parecer|compra|repasse/i.test(value);
  const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null,marketStatus='')=>{
