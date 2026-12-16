@@ -78,7 +78,9 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const second=await fetch('/api/marketiq-market-scan',{
    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
    body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:(v.yearManufacture&&v.yearManufacture!==v.yearModel?v.yearManufacture+'/'+v.yearModel:v.yearModel),
-    km:v.km,fipe:v.fipeReference||0,storeName:'Sorocaba, SP'})
+    // Collect ALL listing evidence, including ads above FIPE; FIPE caps a later
+    // purchase-reference decision but must not erase the market sample.
+    km:v.km,fipe:0,storeName:'Sorocaba, SP'})
   });
   if(!second.ok){
    const fallbackBody=await second.json().catch(()=>({}));
@@ -108,7 +110,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference});
   return {searchedAt:new Date().toISOString(),ads:fallback.topFive,indicative,browseUrl,
    warning:(firstError?'Índice público indisponível ('+firstCode+'): '+firstError+'. ':'')+
-     'Busca alternativa concluída, mas anúncios não estão confirmados em tempo real. Somente versões exatas de SP podem ser usadas como candidatos.'};
+     'Busca alternativa concluída, sem teto FIPE na COLETA de anúncios: preço anunciado acima da FIPE continua visível, mas não libera teto de compra. Confirmar anúncio ativo, versão e loja em SP.'};
  };
  const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific|parecer|compra|repasse/i.test(value);
  const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null,marketStatus='')=>{
