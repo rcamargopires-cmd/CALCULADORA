@@ -70,6 +70,7 @@ const versionsFor=(brand:string,family:string):WebmotorsVersion[]=>{
   {slug:'18-16v-flex-exl-4p-automatico',label:'1.8 16V Flex EXL Automático'}
  ];
  if(brand==='hyundai'&&family==='hb20')return [
+  {slug:'16-comfort-plus-16v-flex-4p-manual',label:'1.6 Comfort Plus 16V Flex Manual'},
   {slug:'10-tgdi-flex-platinum-automatico',label:'1.0 TGDI Flex Platinum Automático'},
   {slug:'10-tgdi-flex-platinum-safety-automatico',label:'1.0 TGDI Flex Platinum Safety Automático'},
   {slug:'10-12v-flex-sense-plus-manual',label:'1.0 12V Flex Sense Plus Manual'},
@@ -101,6 +102,10 @@ const detectVersion=(brand:string,family:string,rest:string,choices:WebmotorsVer
   return null;
  }
  if(brand==='hyundai'&&family==='hb20'){
+  const isComfortPlus=has('comfort')&&has('plus');
+  const motor16=has('16')||(has('1')&&has('6'));
+  const isManualTransmission=has('manual')||has('mec')||has('mt');
+  if(isComfortPlus&&motor16&&isManualTransmission)return find('16-comfort-plus-16v-flex-4p-manual');
   const isPlatinum=has('platinum'),isSafety=has('safety');
   const turbo=has('tgdi')||has('gdi');
   const auto=has('automatico')||has('aut')||has('at')||has('at6');
