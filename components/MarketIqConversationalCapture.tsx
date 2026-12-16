@@ -126,7 +126,11 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    }
    setProgress('Preparando o parecer do MOTYQ…');
    const reply=await askAi(v,question,kind,tax,mode,marketInfo,marketStatus);
-   const note=assessment?.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
+   const note=assessment?.fleetGuideline==='REPASSE'
+    ? (v?.conditionScore!==null&&v?.conditionScore!==undefined&&v.conditionScore<6
+       ? 'Destino indicado: REPASSE pela quilometragem. A nota de condição baixa exige inspeção e levantamento de gastos antes de fechar a oferta.'
+       : 'Destino indicado: REPASSE pela quilometragem. O valor de compra depende de uma referência realista de revenda.')
+    : assessment?.needsReview?'A classificação comercial e os custos ainda exigem conferência da Mesa.':'';
    const marketNote=marketWarning?'\n\nPesquisa preliminar indisponível: '+marketWarning:
     marketInfo&&wantsMarket(question)&&!marketInfo.ads.length?'\n\nNão encontrei candidatos compatíveis para validar o menor preço.':'';
    setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')+marketNote,
