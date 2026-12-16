@@ -70,6 +70,8 @@ const versionsFor=(brand:string,family:string):WebmotorsVersion[]=>{
   {slug:'18-16v-flex-exl-4p-automatico',label:'1.8 16V Flex EXL Automático'}
  ];
  if(brand==='hyundai'&&family==='hb20')return [
+  {slug:'10-tgdi-flex-platinum-automatico',label:'1.0 TGDI Flex Platinum Automático'},
+  {slug:'10-tgdi-flex-platinum-safety-automatico',label:'1.0 TGDI Flex Platinum Safety Automático'},
   {slug:'10-12v-flex-sense-plus-manual',label:'1.0 12V Flex Sense Plus Manual'},
   {slug:'10-12v-flex-sense-manual',label:'1.0 12V Flex Sense Manual'}
  ];
@@ -99,6 +101,10 @@ const detectVersion=(brand:string,family:string,rest:string,choices:WebmotorsVer
   return null;
  }
  if(brand==='hyundai'&&family==='hb20'){
+  const isPlatinum=has('platinum'),isSafety=has('safety');
+  const turbo=has('tgdi')||has('gdi');
+  const auto=has('automatico')||has('aut')||has('at')||has('at6');
+  if(isPlatinum&&turbo&&auto)return find(isSafety?'10-tgdi-flex-platinum-safety-automatico':'10-tgdi-flex-platinum-automatico');
   const isSensePlus=has('sense')&&has('plus');
   const isSense=has('sense')&&!has('plus');
   // Automatic HB20 variants must never be mistaken for the verified manual path.
