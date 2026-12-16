@@ -1705,11 +1705,14 @@ async function marketIqDeskSearchServer(req: any, res: any) {
   const model = string(req.body?.model).slice(0, 140);
   const year = Number(req.body?.year);
   const km = Number(req.body?.km);
+  const manufactureYear=Number(req.body?.yearManufacture);
+  const yearPair=Number.isInteger(manufactureYear)&&manufactureYear>=year-1&&manufactureYear<=year
+    ? manufactureYear+'/'+year:year+'/'+year;
   if (!brand || !model || !Number.isInteger(year) || year < 1990 || year > 2100 || !Number.isFinite(km) || km <= 0)
     return res.status(400).json({ error: 'Selecione marca, versão, ano e quilometragem antes da pesquisa.' });
   const {family,trim:variant}=marketModelParts(model);
   const queryBase=[marketBrand(brand),family,variant,year].filter(Boolean).join(' ');
-  const cacheKey=vehicleType+'|'+normalize(queryBase).replace(/\s+/g,' ');
+  const cacheKey=vehicleType+'|'+normalize(queryBase+' '+yearPair).replace(/\s+/g,' ');
   const cached=marketSearchCache.get(cacheKey);
   const cacheHit=Boolean(cached&&cached.expiresAt>Date.now());
   let lookups:PromiseSettledResult<any[]>[];
@@ -1725,7 +1728,7 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       [queryBase+' motocicleta '+year+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
       [queryBase+' moto '+year+' site:webmotors.com.br/motos/ preço km','webmotors.com.br'],
     ]:[
-      [queryBase+' '+year+'/'+year+' site:webmotors.com.br/carros-usados preço km','webmotors.com.br'],
+      [queryBase+' '+yearPair+' site:webmotors.com.br/carros-usados preço km','webmotors.com.br'],
       [queryBase+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
       [queryBase+' '+year+' Webmotors menores valores individuais preço quilometragem anúncios site:webmotors.com.br/comprar/','webmotors.com.br'],
     ];
