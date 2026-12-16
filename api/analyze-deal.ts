@@ -523,6 +523,19 @@ export default async function handler(req: any, res: any) {
       // The FIPE is not an achievable resale price for extreme mileage.
       // Never turn FIPE into a provisional purchase ceiling in that case.
       const highMileage=vehicle.km!==null&&vehicle.km>=150000;
+      // No credible car appraisal when screenshot OCR missed model or mileage.
+      // A FIPE amount on its own does not establish identity or usability.
+      const carIdentityReady=Boolean(
+        vehicle.brand.trim().length>=2&&vehicle.model.trim().length>=3&&
+        /^(?:19|20)\d{2}$/.test(vehicle.yearModel)&&
+        vehicle.km!==null&&Number.isInteger(vehicle.km)&&vehicle.km>=0&&vehicle.km<=999999
+      );
+      const missingVehicleFields=[
+        ...(!vehicle.brand.trim()||vehicle.brand.trim().length<2?['marca']:[]),
+        ...(!vehicle.model.trim()||vehicle.model.trim().length<3?['modelo/versão']:[]),
+        ...(!/^(?:19|20)\d{2}$/.test(vehicle.yearModel)?['ano-modelo']:[]),
+        ...(vehicle.km===null?['quilometragem']:[])
+      ];
       // Operator-reported values are suggestions, not verified Webmotors listings.
       const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\n');
       const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\n]{0,65}?R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
@@ -535,8 +548,8 @@ export default async function handler(req: any, res: any) {
         repasse15menos8mil:brl(base*.85-8000)
       });
       const scenarios=[
-        ...(validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
-        ...(!highMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
+        ...(carIdentityReady&&validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
+        ...(carIdentityReady&&!highMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
       ];
       // Unverified public index is supplementary evidence, never a live quotation.
       // Only allow individual Webmotors links; never trust client-supplied data as verified.
@@ -588,6 +601,8 @@ export default async function handler(req: any, res: any) {
        'Se o operador informar preço de venda e custo, calcular margem aritmética e alertar se custos não foram informados. Sempre indicar premissas, sem inventar preço de anúncio.',
        'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
        'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
+       'IDENTIFICAÇÃO DO VEÍCULO PARA PREÇO: '+JSON.stringify({carIdentityReady,missingVehicleFields}),
+       'REGRA OBRIGATÓRIA: se carIdentityReady=false, NÃO apresente nenhum cenário de compra, repasse ou desconto em reais, mesmo com FIPE presente. Diga explicitamente quais dados estão ausentes e solicite um print mais completo do Auto Avaliar, ou que o operador informe modelo, ano e KM. Não infira modelo do histórico nem da FIPE. Essa limitação não impede responder perguntas gerais sem veículo.',
        'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
        'GUARDA DE ALTA QUILOMETRAGEM: '+JSON.stringify({highMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
        'Com quilometragem acima de 150 mil, não apresente valores calculados apenas sobre a FIPE nem exponha a expressão highMileage. Oriente REPASSE e indique que o teto só pode ser calculado com referência realista de revenda; se o usuário trouxer um preço, faça cenário identificado como não confirmado. Não pergunte ao usuário por um valor de mercado se a pesquisa ainda puder ser feita, primeiro informe o resultado da busca.',
