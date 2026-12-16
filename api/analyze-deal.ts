@@ -543,7 +543,7 @@ export default async function handler(req: any, res: any) {
             const url=new URL(String(candidate?.url||''));
             const parts=url.pathname.split('/').filter(Boolean);
             if(url.protocol!=='https:'||!['webmotors.com.br','www.webmotors.com.br'].includes(url.hostname)||
-              parts[0]!=='comprar'||parts.length<5||!/^\\d{7,}$/.test(parts[parts.length-1]))return [];
+              parts[0]!=='comprar'||parts.length<5||!/^\d{7,}$/.test(parts[parts.length-1]))return [];
             const price=Number(candidate.price),km=Number(candidate.km),year=Number(candidate.year);
             if(!Number.isFinite(price)||price<1000||price>2000000||!Number.isFinite(km)||km<1||km>999999||
               !Number.isInteger(year)||year!==Number(vehicle.yearModel))return [];
