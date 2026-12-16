@@ -1728,9 +1728,9 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       [queryBase+' motocicleta '+year+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
       [queryBase+' moto '+year+' site:webmotors.com.br/motos/ preço km','webmotors.com.br'],
     ]:[
-      [queryBase+' '+yearPair+' site:webmotors.com.br/carros-usados preço km','webmotors.com.br'],
-      [queryBase+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
-      [queryBase+' '+year+' Webmotors menores valores individuais preço quilometragem anúncios site:webmotors.com.br/comprar/','webmotors.com.br'],
+      [queryBase+' '+yearPair+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
+      [queryBase+' '+year+' Webmotors menores preços anúncios individuais site:webmotors.com.br/comprar/','webmotors.com.br'],
+      [queryBase+' '+yearPair+' site:webmotors.com.br/carros-usados/ preço km','webmotors.com.br'],
     ];
     lookups=[];
     for(const [query,domain] of queries){
@@ -1738,9 +1738,16 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       try{
         const results=await search(query,domain);
         lookups.push({status:'fulfilled',value:results});
-        // Enough index pages to try building a sample; no need for more
-        // provider calls just to increase volume.
-        if(results.length>=5)break;
+        // Five catalog/search pages are NOT five individual ads.
+        // Keep looking unless at least five actual /comprar/ links were seen.
+        // Rate limiting still stops the loop, and we never exceed the fixed
+        // three-query budget for an appraisal.
+        const distinctIndividualUrls=new Set(lookups.flatMap(lookup=>
+          lookup.status==='fulfilled'?lookup.value:[])
+          .filter(item=>portal(string(item?.url))==='webmotors'&&
+            isIndividualAdUrl('webmotors',string(item?.url)))
+          .map(item=>string(item.url).split('?')[0]));
+        if(distinctIndividualUrls.size>=5)break;
       }catch(error:any){
         lookups.push({status:'rejected',reason:error});
         if((error as MarketIndexError)?.rateLimited){
