@@ -39,6 +39,12 @@ assert.equal(buildWebmotorsBrowseLinks(vehicle('HB20 1.0 TGDI FLEX PLATINUM SAFE
  'Platinum Safety must not be substituted for Platinum');
 assert.equal(buildWebmotorsBrowseLinks(vehicle('HB20 1.0 TGDI FLEX AUTOMATICO'),'sp').versionUrl,null,
  'Do not guess a Platinum trim if not identified');
+const hbComfort=buildWebmotorsBrowseLinks(vehicle('HB20 1.6 COMFORT PLUS 16V FLEX 4P MANUAL','Hyundai',2019),'sp');
+assert.equal(hbComfort.versionUrl,
+ 'https://www.webmotors.com.br/carros/sp/hyundai/hb20/16-comfort-plus-16v-flex-4p-manual/de.2019/ate.2019',
+ 'Confirmed HB20 1.6 Comfort Plus manual route is specific to this transmission and version');
+assert.equal(buildWebmotorsBrowseLinks(vehicle('HB20 1.6 COMFORT PLUS 16V FLEX 4P AUTOMATICO','Hyundai',2019),'sp').versionUrl,null,
+ 'Do not substitute the manual route for automatic HB20 Comfort Plus');
 const tCross=buildWebmotorsBrowseLinks(vehicle('T-Cross Sense 200 TSI 1.0 FLEX 5P AUT.','VW - Volkswagen',2021),'sp');
 assert.equal(tCross.modelUrl,'https://www.webmotors.com.br/carros/sp/volkswagen/t-cross/de.2021/ate.2021');
 assert.equal(tCross.versionUrl,
