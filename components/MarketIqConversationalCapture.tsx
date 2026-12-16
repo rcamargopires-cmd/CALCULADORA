@@ -167,7 +167,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
      ];
      if(missing.length){
       setMessages(prev=>[...prev,{role:'assistant',
-       text:'Recebi o print, mas não consegui identificar com segurança: '+missing.join(', ')+'. A FIPE isolada não é suficiente para calcular quanto pagar. Envie um print mais completo do Auto Avaliar, mostrando o cabeçalho e a KM, ou me informe esses dados na conversa.'}]);
+       text:'Recebi o print, mas não consegui identificar com segurança: '+missing.join(', ')+'. A FIPE isolada não é suficiente para calcular quanto pagar. Envie um print mais completo do Auto Avaliar, mostrando o cabeçalho com modelo, ano e KM.'}]);
       setBusy(false);setProgress('');return;
      }
     }
