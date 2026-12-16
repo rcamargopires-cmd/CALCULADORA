@@ -524,7 +524,6 @@ export default async function handler(req: any, res: any) {
       // Never turn FIPE into a provisional purchase ceiling in that case.
       const repasseByMileage=vehicle.km!==null&&vehicle.km>70000;
       const criticalMileage=vehicle.km!==null&&vehicle.km>120000;
-      const highMileage=repasseByMileage;
       // No credible car appraisal when screenshot OCR missed model or mileage.
       // A FIPE amount on its own does not establish identity or usability.
       const carIdentityReady=Boolean(
