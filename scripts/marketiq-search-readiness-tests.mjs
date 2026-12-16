@@ -38,4 +38,14 @@ assert.ok(ui.includes('Use a captura assistida para trazer ofertas da página da
 assert.ok(ui.includes('currentAds=adsVehicleKey===vehicleKey?ads:[]'),'Do not mix listings between vehicles');
 assert.ok(ui.includes('Sem anúncios indexados · usando histórico de compras'),'Show historical alternative transparently');
 assert.ok(!ui.includes('disabled={autoLoading||!fipe||number(km)<=0}'),'Old FIPE dependency must be removed');
+const deskSearch=api.slice(api.indexOf('async function marketIqDeskSearchServer'));
+assert.ok(deskSearch.indexOf("site:webmotors.com.br/comprar/")<deskSearch.indexOf("site:webmotors.com.br/carros-usados/"),
+ 'Search individual Webmotors ads before catalog pages');
+assert.ok(deskSearch.includes('distinctIndividualUrls.size>=5'),
+ 'Do not stop after collecting five non-individual listing pages');
+assert.ok(!deskSearch.includes('if(results.length>=5)break'),
+ 'Five index pages must never count as five individual comparable ads');
+assert.ok(deskSearch.includes('if((error as MarketIndexError)?.rateLimited)'),
+ 'Keep the 429 circuit breaker and never retry a rate-limited provider');
+console.log('MarketIQ desk search: individual-ad priority and catalogue early-stop regression passed.');
 console.log('MarketIQ search readiness and parser regression: 18 assertions passed.');
