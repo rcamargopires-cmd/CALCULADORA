@@ -54,8 +54,8 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   return {searchedAt:String(body.searchedAt||new Date().toISOString()),
    ads:shortlist.topFive,warning:'Candidatos indexados, não verificados em tempo real. Exigem confirmação da loja, versão, procedência, preço e disponibilidade.'};
  };
- const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific/i.test(value);
- const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null)=>{
+ const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific|parecer|compra|repasse/i.test(value);
+ const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null,marketStatus='')=>{
   const token=await auth.currentUser?.getIdToken();
   if(!token)throw new Error('Faça login no MOTYQ para usar a conversa.');
   const safeVehicle=v?{brand:v.brand,model:v.model,yearManufacture:v.yearManufacture,yearModel:v.yearModel,km:v.km,
@@ -66,7 +66,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   const reply=await fetch('/api/analyze-deal?action=iq-chat',{
    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
    body:JSON.stringify({vehicle:safeVehicle,question,history,ownerType:kind,fiscalStatus:taxStatus,origin:mode,
-    marketCandidates:marketInfo?.ads.map(ad=>({title:ad.title,price:ad.price,km:ad.km,year:ad.year,url:ad.url}))||[],marketSearchedAt:marketInfo?.searchedAt||''})
+    marketCandidates:marketInfo?.ads.map(ad=>({title:ad.title,price:ad.price,km:ad.km,year:ad.year,url:ad.url}))||[],marketSearchedAt:marketInfo?.searchedAt||'',marketStatus})
   });
   const result=await reply.json().catch(()=>({}));
   if(!reply.ok)throw new Error(String(result.error||'Não consegui obter a resposta da IA agora.'));
@@ -107,6 +107,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
      v=await readExpressPrintLocally(uploaded[vehicleIndex],setProgress);
      v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
      setVehicle(v);
+     setMarket(null); // never reuse candidates for a previously analyzed vehicle
     }
     if(!v){
      setMessages(prev=>[...prev,{role:'assistant',text:kind==='unknown'?'Recebi a imagem. Envie também o print do Auto Avaliar para analisar o carro.':'Documento recebido. Agora envie o print do Auto Avaliar.'}]);
@@ -114,15 +115,17 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
     }
    }
    const assessment=v?assessExpressCommercial(v,{demandConfirmed:false,stockZeroConfirmed:false}):null;
-   let marketInfo:MarketContext|null=market;
+   let marketInfo:MarketContext|null=uploaded.length?null:market;
    let marketWarning='';
+   let marketStatus='Pesquisa não solicitada';
    if(v&&wantsMarket(question)){
     setProgress('Buscando candidatos na Webmotors · resultados indexados…');
-    try{marketInfo=await fetchMarket(v);setMarket(marketInfo);}
-    catch(e:any){marketWarning=String(e?.message||'Fonte de mercado indisponível');marketInfo=null;}
+    try{marketInfo=await fetchMarket(v);setMarket(marketInfo);
+      marketStatus=marketInfo.ads.length?'Somente candidatos INDEXADOS, sem confirmação em tempo real':'Nenhum candidato individual comparável encontrado';}
+    catch(e:any){marketWarning=String(e?.message||'Fonte de mercado indisponível');marketInfo=null;marketStatus='Falha na pesquisa: '+marketWarning;}
    }
    setProgress('Preparando o parecer do MOTYQ…');
-   const reply=await askAi(v,question,kind,tax,mode,marketInfo);
+   const reply=await askAi(v,question,kind,tax,mode,marketInfo,marketStatus);
    const note=assessment?.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
    const marketNote=marketWarning?'\n\nPesquisa preliminar indisponível: '+marketWarning:
     marketInfo&&wantsMarket(question)&&!marketInfo.ads.length?'\n\nNão encontrei candidatos compatíveis para validar o menor preço.':'';
