@@ -553,6 +553,21 @@ export default async function handler(req: any, res: any) {
             return [{title:clean(candidate.title,110),price,km,year,url:url.origin+url.pathname,status:'INDEXADO / NÃO VERIFICADO'}];
           }catch{return [];}
         });
+      const marketIndicative=(Array.isArray(req.body?.marketIndicative)?req.body.marketIndicative:[])
+        .slice(0,5).flatMap((row:any)=>{
+          try{
+            const url=new URL(String(row?.pageUrl||''));
+            const price=Number(row?.price),km=Number(row?.km),year=Number(row?.year);
+            if(url.protocol!=='https:'||
+              !['www.webmotors.com.br','webmotors.com.br'].includes(url.hostname)||
+              !url.pathname.startsWith('/carros')||
+              !Number.isFinite(price)||price<15000||price>2000000||
+              !Number.isFinite(km)||km<1||km>999999||
+              !Number.isInteger(year)||year!==Number(vehicle.yearModel)||
+              vehicle.km===null||Math.abs(km-vehicle.km)>(vehicle.km>=150000?60000:30000))return [];
+            return [{price,km,year,source:'Vitrine indexada Webmotors',status:'PRELIMINAR, NÃO É ANÚNCIO INDIVIDUAL OU ATIVO'}];
+          }catch{return [];}
+        }).sort((a:any,b:any)=>a.price-b.price);
       const marketStatus=clean(req.body?.marketStatus,160);
       // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
       const prompt=[
@@ -577,7 +592,9 @@ export default async function handler(req: any, res: any) {
        'GUARDA DE ALTA QUILOMETRAGEM: '+JSON.stringify({highMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
        'Com quilometragem acima de 150 mil, não apresente valores calculados apenas sobre a FIPE nem exponha a expressão highMileage. Oriente REPASSE e indique que o teto só pode ser calculado com referência realista de revenda; se o usuário trouxer um preço, faça cenário identificado como não confirmado. Não pergunte ao usuário por um valor de mercado se a pesquisa ainda puder ser feita, primeiro informe o resultado da busca.',
        'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
-       'Se houver candidatos, resuma os menores preços e a faixa de quilometragem, mas identifique-os como anúncios indexados não confirmados. A interface já mostra links clicáveis; não invente disponibilidade. Se não houver candidatos, diga claramente que não apareceu referência segura e informe que a própria interface oferece uma pesquisa Webmotors SP ordenada pelo menor preço para conferência. Não transfira imediatamente a obrigação de pesquisar para o operador nem solicite que informe um preço antes de apresentar essa alternativa. Não encerre com "Como deseja prosseguir?" nem "cenários calculados liberados pelo servidor".',
+       'PREÇOS INDICATIVOS DE VITRINES INDEXADAS, NÃO VERIFICADOS: '+JSON.stringify(marketIndicative),
+       'Se houver preços indicativos de vitrines, cite apenas como faixa preliminar e nunca como preço realizável ou teto de compra; estão sujeitos a anúncios vencidos e inconsistências. Não afirme que a pesquisa retornou vazia se houver referências indicativas. Oriente cotar repasse com lojistas antes de concluir o valor.',
+       'Se houver anúncios individuais indexados ou referências de vitrine indicativas, explique a faixa observada com o status claro de NÃO CONFIRMADO, e peça conferência da disponibilidade, versão, quilometragem, condição e origem paulista. Não transforme referência indicativa em teto. Se nenhum candidato aparecer, a interface oferece busca Webmotors SP ordenada pelo menor preço. Evite repassar todo o trabalho de pesquisa ao operador e não exponha termos internos do sistema.',
        'A pesquisa do componente fornece candidatos INDEXADOS, não confirmação em tempo real. Se a pesquisa retornar vazia, não diga que a Webmotors inteira está sem anúncios, diga que a busca automatizada não encontrou candidato seguro. Indique a pesquisa Webmotors SP por menor preço disponível como link na interface. Nunca trate link de busca como anúncio individual. O modelo de IA nesta chamada não fez pesquisas independentes na Webmotors.',
        'Veículo: '+JSON.stringify(vehicle),
        'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
