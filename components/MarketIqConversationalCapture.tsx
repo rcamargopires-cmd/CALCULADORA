@@ -155,8 +155,21 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
      setProgress('Conferindo os dados do Auto Avaliar…');
      v=await readExpressPrintLocally(uploaded[vehicleIndex],setProgress);
      v={...v,brand:resolvedExpressBrand(v.brand,v.model)};
+     // Never silently keep the previous car, nor treat the FIPE from a
+     // partially parsed screenshot as sufficient to price the vehicle.
      setVehicle(v);
-     setMarket(null); // never reuse candidates for a previously analyzed vehicle
+     setMarket(null);
+     const missing=[
+      ...(!v.brand?.trim()?['marca']:[]),
+      ...(!v.model?.trim()?['modelo/versão']:[]),
+      ...(!/^(?:19|20)\d{2}$/.test(v.yearModel)?['ano-modelo']:[]),
+      ...(v.km===null?['quilometragem'] : [])
+     ];
+     if(missing.length){
+      setMessages(prev=>[...prev,{role:'assistant',
+       text:'Recebi o print, mas não consegui identificar com segurança: '+missing.join(', ')+'. A FIPE isolada não é suficiente para calcular quanto pagar. Envie um print mais completo do Auto Avaliar, mostrando o cabeçalho e a KM, ou me informe esses dados na conversa.'}]);
+      setBusy(false);setProgress('');return;
+     }
     }
     if(!v){
      setMessages(prev=>[...prev,{role:'assistant',text:kind==='unknown'?'Recebi a imagem. Envie também o print do Auto Avaliar para analisar o carro.':'Documento recebido. Agora envie o print do Auto Avaliar.'}]);
