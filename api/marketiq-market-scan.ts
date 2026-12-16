@@ -1539,7 +1539,12 @@ const marketBrand = (value: string) => {
 // queries. The next significant token is the trim (Sense/Highline), not "Cross".
 const marketModelParts=(model:string)=>{
  const tokens=normalize(model).split(/[^a-z0-9]+/).filter(Boolean);
- const hyphenFamily=tokens[0]?.length===1&&Boolean(tokens[1]&&/^[a-z]{3,}$/.test(tokens[1]));
+ // HR-V (Honda) must stay HR-V, not "HR" with "V" dropped.
+ // Also support T-Cross and other single-letter hyphen families.
+ const hyphenFamily=Boolean(
+   tokens[0]==='hr'&&tokens[1]==='v'||
+   tokens[0]?.length===1&&tokens[1]&&/^[a-z]{3,}$/.test(tokens[1])
+ );
  const family=hyphenFamily?tokens[0]+'-'+tokens[1]:(tokens[0]||'');
  const stop=new Set(['flex','auto','automatico','manual','turbo','diesel','gasolina','motor','hibrido','eletrico','gas','aut','sedan','hatch','tsi','tdi','cv','cvts','cvtt']);
  const trim=tokens.slice(hyphenFamily?2:1).find(t=>t.length>=4&&!stop.has(t))||'';
