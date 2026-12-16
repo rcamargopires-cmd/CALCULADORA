@@ -58,6 +58,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    let url:URL;
    try{url=new URL(String(item.url||''));}catch{return [];}
    if(url.protocol!=='https:'||!['www.webmotors.com.br','webmotors.com.br'].includes(url.hostname)||
+      !/^\/(?:carros|carros-usados)\/sp(?:\/|-)/.test(url.pathname)||
       !Number.isFinite(price)||price<15000||price>2000000||
       !Number.isFinite(km)||km<1||year!==Number(v.yearModel)||
       Math.abs(km-v.km!)>(v.km!>=150000?60000:30000))return [];
