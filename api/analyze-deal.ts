@@ -476,11 +476,26 @@ export default async function handler(req: any, res: any) {
     res.setHeader('Cache-Control','no-store');
     if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});
     try{
-      const actor=await managementActor(req);
-      if(!actor||actor.status!=='active'||!(
-        roleOf(actor)==='admin'||roleOf(actor)==='manager'||roleOf(actor)==='pricing'||
-        actor.pricingDeskAccess===true||actor.pricingDeskOnly===true
-      ))return res.status(403).json({error:'Conversa restrita a usuários autorizados da Mesa.'});
+      const bearer=String(req.headers?.authorization||'');
+      const idToken=bearer.startsWith('Bearer ')?bearer.slice(7):'';
+      if(!idToken)return res.status(401).json({error:'Faça login no MOTYQ para conversar.'});
+      const identity=await verifyFirebaseToken(idToken);
+      const email=emailOf(identity?.email);
+      if(!email)return res.status(401).json({error:'Sessão expirada. Entre novamente no MOTYQ.'});
+      // Use the signed-in user's Firestore REST permissions. The Preview
+      // environment does not carry the Firebase admin service-account secret.
+      // Never grant Mesa access merely because the ID token is valid.
+      let actor:any;
+      if(email===OWNER_ADMIN)actor={email,role:'admin',status:'active',companyId:'abrao-reze'};
+      else{
+        const profile=await currentUserProfileWithIdToken(idToken,email);
+        if(!profile||profile.status!=='active')
+          return res.status(403).json({error:'Usuário sem acesso ativo à Mesa.'});
+        actor={...profile,email};
+      }
+      if(!(roleOf(actor)==='admin'||roleOf(actor)==='manager'||roleOf(actor)==='pricing'||
+        actor.pricingDeskAccess===true||actor.pricingDeskOnly===true))
+        return res.status(403).json({error:'Conversa restrita a usuários autorizados da Mesa.'});
       const key=process.env.GEMINI_API_KEY;
       if(!key)return res.status(503).json({error:'A IA do MOTYQ não está configurada no servidor.'});
       if(JSON.stringify(req.body||{}).length>18000)return res.status(413).json({error:'Mensagem muito grande.'});
@@ -489,10 +504,10 @@ export default async function handler(req: any, res: any) {
       const vehicle={
         brand:clean(v.brand,60),model:clean(v.model,140),
         yearManufacture:clean(v.yearManufacture,4),yearModel:clean(v.yearModel,4),
-        km:Number.isFinite(Number(v.km))?Number(v.km):null,
-        fipeReference:Number.isFinite(Number(v.fipeReference))?Number(v.fipeReference):null,
-        conditionScore:Number.isFinite(Number(v.conditionScore))?Number(v.conditionScore):null,
-        repairTotal:Number.isFinite(Number(v.repairTotal))?Number(v.repairTotal):null,
+        km:v.km!==null&&v.km!==undefined&&Number.isFinite(Number(v.km))?Number(v.km):null,
+        fipeReference:v.fipeReference!==null&&v.fipeReference!==undefined&&Number.isFinite(Number(v.fipeReference))?Number(v.fipeReference):null,
+        conditionScore:v.conditionScore!==null&&v.conditionScore!==undefined&&Number.isFinite(Number(v.conditionScore))?Number(v.conditionScore):null,
+        repairTotal:v.repairTotal!==null&&v.repairTotal!==undefined&&Number.isFinite(Number(v.repairTotal))?Number(v.repairTotal):null,
         repairDetails:Array.isArray(v.repairDetails)?v.repairDetails.slice(0,12).map((x:any)=>clean(x,100)):[]
       };
       const question=clean(req.body?.question,800);
