@@ -520,6 +520,9 @@ export default async function handler(req: any, res: any) {
       // interpolate numbers from earlier examples or mix FIPE and user quotes.
       const brl=(value:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(value);
       const fipe=vehicle.fipeReference!==null&&vehicle.fipeReference>0?vehicle.fipeReference:null;
+      // The FIPE is not an achievable resale price for extreme mileage.
+      // Never turn FIPE into a provisional purchase ceiling in that case.
+      const highMileage=vehicle.km!==null&&vehicle.km>=150000;
       // Operator-reported values are suggestions, not verified Webmotors listings.
       const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\n');
       const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\n]{0,65}?R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
@@ -533,7 +536,7 @@ export default async function handler(req: any, res: any) {
       });
       const scenarios=[
         ...(validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
-        ...(fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
+        ...(!highMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
       ];
       // Unverified public index is supplementary evidence, never a live quotation.
       // Only allow individual Webmotors links; never trust client-supplied data as verified.
@@ -550,6 +553,7 @@ export default async function handler(req: any, res: any) {
             return [{title:clean(candidate.title,110),price,km,year,url:url.origin+url.pathname,status:'INDEXADO / NÃO VERIFICADO'}];
           }catch{return [];}
         });
+      const marketStatus=clean(req.body?.marketStatus,160);
       // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
       const prompt=[
        'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
@@ -570,9 +574,11 @@ export default async function handler(req: any, res: any) {
        'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
        'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
        'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
+       'GUARDA DE ALTA QUILOMETRAGEM: '+JSON.stringify({highMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
+       'Se highMileage=true e não existe preço de revenda realista confirmado pelo operador ou anúncio válido conferido: não apresente valores de compra calculados a partir da FIPE, nem cenários FIPE de 15%, 26% ou repasse. Informe que o destino sugerido é REPASSE e que falta a referência realista de revenda para calcular o teto (referência realista x 0,85 menos R$ 8.000, com gastos de preparação somente informados). Se houver apenas preço informado pelo usuário, rotule como cenário não confirmado.',
        'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
        'Se houver candidatos, informe que são apenas links indexados, ordene menor preço primeiro, nunca afirme que estão ativos ou que são da mesma versão sem confirmação. Eles não autorizam aprovação automática do teto; a consulta individual pelo operador é obrigatória.',
-       'Sem acesso à internet em tempo real nesta chamada. Não diga que consultou anúncios.',
+       'O componente de pesquisa separado fornece candidatos indexados e NÃO confirmação em tempo real. Se marketStatus disser falhou ou sem candidatos, informe isso claramente, não silencie a falta de referências. O modelo Gemini desta chamada não fez pesquisas independentes na Webmotors.',
        'Veículo: '+JSON.stringify(vehicle),
        'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
        'Conversa recente: '+JSON.stringify(history),
