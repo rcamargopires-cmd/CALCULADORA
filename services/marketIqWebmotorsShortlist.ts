@@ -49,7 +49,7 @@ export function rankWebmotorsCandidates(
  const fail=(reason:string)=>reasons.set(reason,(reasons.get(reason)||0)+1);
  const targetBrand=knownBrand(vehicle.brand);
  const targetModel=knownModel(vehicle.model);
- const tolerance=vehicle.vehicleType==='motorcycle'?10000:30000;
+ const tolerance=vehicle.vehicleType==='motorcycle'?10000:vehicle.km>=150000?60000:30000;
  for(const ad of raw||[]){
   if(ad?.source!=='webmotors'){fail('Outro portal');continue;}
   if(ad?.status==='excluded'){fail('Excluído pelo operador');continue;}
