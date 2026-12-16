@@ -33,12 +33,12 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
  };
  const paste=(e:React.ClipboardEvent<HTMLTextAreaElement>)=>{const image=Array.from(e.clipboardData.items).find(x=>x.type.startsWith('image/'))?.getAsFile();if(image){e.preventDefault();receive(image);}};
  const chooseText=(value:string)=>value.trim().slice(0,800);
- const askAi=async(v:ExpressVehicleExtract,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown')=>{
+ const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown')=>{
   const token=await auth.currentUser?.getIdToken();
   if(!token)throw new Error('Faça login no MOTYQ para usar a conversa.');
-  const safeVehicle={brand:v.brand,model:v.model,yearManufacture:v.yearManufacture,yearModel:v.yearModel,km:v.km,
+  const safeVehicle=v?{brand:v.brand,model:v.model,yearManufacture:v.yearManufacture,yearModel:v.yearModel,km:v.km,
    plate:v.plate,fipeReference:v.fipeReference,conditionScore:v.conditionScore,repairTotal:v.repairTotal,
-   repairDetails:v.repairDetails.slice(0,12)};
+   repairDetails:v.repairDetails.slice(0,12)}:null;
   // Never transmit owner name, CPF/CNPJ, license-document image or OCR text.
   const history=messages.filter(m=>m.text).slice(-6).map(m=>({role:m.role,text:m.text.slice(0,1000)}));
   const reply=await fetch('/api/analyze-deal?action=iq-chat',{
@@ -87,11 +87,10 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
      setBusy(false);setProgress('');return;
     }
    }
-   if(!v){setMessages(prev=>[...prev,{role:'assistant',text:'Envie primeiro os prints do veículo. Pode colar cada imagem com Ctrl + V.'}]);return;}
-   const assessment=assessExpressCommercial(v,{demandConfirmed:false,stockZeroConfirmed:false});
+   const assessment=v?assessExpressCommercial(v,{demandConfirmed:false,stockZeroConfirmed:false}):null;
    setProgress('Preparando o parecer do MOTYQ…');
    const reply=await askAi(v,question,kind,tax,mode);
-   const note=assessment.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
+   const note=assessment?.needsReview?'A classificação comercial ainda exige conferência da Mesa.':'';
    setMessages(prev=>[...prev,{role:'assistant',text:reply+(note?'\n\n'+note:'')}]);
   }catch(e:any){setMessages(prev=>[...prev,{role:'assistant',text:'Não consegui concluir essa resposta: '+String(e?.message||'erro de leitura')+'. Você pode reenviar apenas o print que faltou ou usar a conferência fiscal.'}]);}
   finally{setBusy(false);setProgress('');}
@@ -118,7 +117,7 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
    <div className="flex items-end gap-2 rounded-xl border border-slate-300 px-2 py-2">
     <label className="cursor-pointer rounded-lg px-2 py-2 text-lg" title="Anexar print">📎<input type="file" multiple accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e=>{for(const file of Array.from(e.target.files||[]))receive(file);e.target.value='';}}/></label>
     <textarea ref={composer} value={draft} onChange={e=>setDraft(e.target.value)} onPaste={paste} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}}
-     placeholder="Cole os prints aqui (Ctrl + V) ou pergunte sobre o carro…" rows={2} className="max-h-28 min-h-12 flex-1 resize-none outline-none" disabled={busy}/>
+     placeholder="Pergunte qualquer coisa ou cole prints com Ctrl + V…" rows={2} className="max-h-28 min-h-12 flex-1 resize-none outline-none" disabled={busy}/>
     <button type="button" disabled={busy||(!files.length&&!draft.trim())} onClick={()=>void send()} className="rounded-lg bg-[#14627d] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">Enviar</button>
    </div>
    <p className="text-[11px] text-slate-500">Os prints e documentos são lidos no navegador. A IA recebe apenas dados extraídos do veículo e o texto da conversa, sem o CPF/CNPJ ou imagem do documento. Preços de anúncios não são verificados automaticamente nesta conversa.</p>
