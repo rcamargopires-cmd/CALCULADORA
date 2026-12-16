@@ -66,6 +66,9 @@ const splitCar=(name:string)=>{
 // checked against a public version-filter page for the corresponding model.
 // New brands/trims must be added after checking a live canonical route.
 const versionsFor=(brand:string,family:string):WebmotorsVersion[]=>{
+ if(brand==='honda'&&family==='hr-v')return [
+  {slug:'18-16v-flex-exl-4p-automatico',label:'1.8 16V Flex EXL Automático'}
+ ];
  if(brand==='hyundai'&&family==='hb20')return [
   {slug:'10-12v-flex-sense-plus-manual',label:'1.0 12V Flex Sense Plus Manual'},
   {slug:'10-12v-flex-sense-manual',label:'1.0 12V Flex Sense Manual'}
@@ -88,6 +91,13 @@ const detectVersion=(brand:string,family:string,rest:string,choices:WebmotorsVer
  const normalized=slug(rest);
  const has=(token:string)=>new RegExp('(?:^|-)'+token+'(?:-|$)').test(normalized);
  const find=(slug:string)=>choices.find(v=>v.slug===slug)||null;
+ if(brand==='honda'&&family==='hr-v'){
+  const exl=has('exl'),ex=has('ex');
+  const motor18=(has('1')&&has('8'))||has('18');
+  const automatic=has('aut')||has('automatico')||has('cvt');
+  if(exl&&!ex&&motor18&&automatic)return find('18-16v-flex-exl-4p-automatico');
+  return null;
+ }
  if(brand==='hyundai'&&family==='hb20'){
   const isSensePlus=has('sense')&&has('plus');
   const isSense=has('sense')&&!has('plus');
