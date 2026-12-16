@@ -47,7 +47,10 @@ assert.ok(api.includes('for(const [query,domain] of queries)'),'Provider calls m
 assert.ok(api.includes("if((error as MarketIndexError)?.rateLimited){"),'Stop on first HTTP429');
 assert.ok(api.includes("if(marketIndexPausedUntil>Date.now())return indexPausedResponse(res);"),'Warm instance circuit breaker');
 assert.ok(!api.includes('await Promise.allSettled(vehicleType'), 'Avoid simultaneous quota exhaustion');
-assert.ok(api.includes("if(results.length>=5)break"),'Avoid unnecessary successful queries');
+assert.ok(api.includes('if(distinctIndividualUrls.size>=5)break'),
+ 'Stop once five distinct Webmotors individual ad URLs are indexed, never on catalog-only pages');
+assert.ok(!api.includes('if(results.length>=5)break'),
+ 'Catalog pages must not masquerade as individual ad coverage');
 assert.ok(ui.includes("marketCooldownUntil>Date.now()"),'No frontend fetch during cooldown');
 assert.ok(ui.includes("response.status===429&&payload?.code==='MARKET_SOURCE_RATE_LIMIT'"));
 assert.ok(ui.includes("sessionStorage.setItem(cooldownKey,String(until))"),'Pause survives page refresh within tab');
