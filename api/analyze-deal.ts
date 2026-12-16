@@ -557,7 +557,7 @@ export default async function handler(req: any, res: any) {
       // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
       const prompt=[
        'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
-       'Responda em português brasileiro de forma natural, objetiva e profissional. O usuário mandou prints e quer um parecer como em um chat, não um formulário.',
+       'Responda em português brasileiro como um avaliador experiente, diretamente, sem abertura repetitiva, sem textos burocráticos e sem finalizar com pergunta genérica. Não exponha nomes de variáveis, JSON, campos internos, highMileage, servidor, API ou termos de programação. Traga decisão comercial, base de preço verificada ou pendente, motivo e próximo passo concreto.',
        'Analise somente dados confirmados abaixo. Não finja ter pesquisado anúncios, estoque, histórico de compras ou FIPE atual.',
        'A FIPE extraída do print é apenas secundária; menor anúncio comparável válido Webmotors SP é referência principal, mas NÃO está disponível nesta conversa.',
        'Para cotação futura, excluir locadoras, leilão, sinistro, blindados, anúncios vencidos e versões/anos incomparáveis.',
@@ -575,9 +575,9 @@ export default async function handler(req: any, res: any) {
        'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
        'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
        'GUARDA DE ALTA QUILOMETRAGEM: '+JSON.stringify({highMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
-       'Se highMileage=true e não existe preço de revenda realista confirmado pelo operador ou anúncio válido conferido: não apresente valores de compra calculados a partir da FIPE, nem cenários FIPE de 15%, 26% ou repasse. Informe que o destino sugerido é REPASSE e que falta a referência realista de revenda para calcular o teto (referência realista x 0,85 menos R$ 8.000, com gastos de preparação somente informados). Se houver apenas preço informado pelo usuário, rotule como cenário não confirmado.',
+       'Com quilometragem acima de 150 mil, não apresente valores calculados apenas sobre a FIPE nem exponha a expressão highMileage. Oriente REPASSE e indique que o teto só pode ser calculado com referência realista de revenda; se o usuário trouxer um preço, faça cenário identificado como não confirmado. Não pergunte ao usuário por um valor de mercado se a pesquisa ainda puder ser feita, primeiro informe o resultado da busca.',
        'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
-       'Se houver candidatos, informe que são apenas links indexados, ordene menor preço primeiro, nunca afirme que estão ativos ou que são da mesma versão sem confirmação. Eles não autorizam aprovação automática do teto; a consulta individual pelo operador é obrigatória.',
+       'Se houver candidatos, resuma os menores preços e a faixa de quilometragem, mas identifique-os como anúncios indexados não confirmados. A interface já mostra links clicáveis; não invente disponibilidade. Se não houver, diga claramente que a pesquisa não encontrou referência segura. Não encerre com "Como deseja prosseguir?", nem com "cenários calculados liberados pelo servidor".',
        'O componente de pesquisa separado fornece candidatos indexados e NÃO confirmação em tempo real. Se marketStatus disser falhou ou sem candidatos, informe isso claramente, não silencie a falta de referências. O modelo Gemini desta chamada não fez pesquisas independentes na Webmotors.',
        'Veículo: '+JSON.stringify(vehicle),
        'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
