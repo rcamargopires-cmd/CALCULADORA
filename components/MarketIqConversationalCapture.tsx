@@ -10,6 +10,9 @@ type IndicativeAd={price:number;km:number;year:number;title:string;pageUrl:strin
 type Message={role:'assistant'|'user';text:string;images?:string[];links?:ShortlistEntry[];indicative?:IndicativeAd[];browseUrl?:string};
 type MarketContext={searchedAt:string;ads:ShortlistEntry[];indicative:IndicativeAd[];warning:string;browseUrl?:string};
 type Props={onClose:()=>void;onReview:()=>void};
+// Per-tab memory, scoped to signed-in user, with no document/owner data.
+const marketLookupCache=new Map<string,{expiresAt:number;result:MarketContext}>();
+const marketLookupInFlight=new Map<string,Promise<MarketContext>>();
 const digits=(s:string)=>s.replace(/\D/g,'');
 const cpfValid=(s:string)=>{const d=digits(s);if(d.length!==11||/^(\d)\1+$/.test(d))return false;
  const digit=(n:number)=>{const v=d.slice(0,n).split('').reduce((sum,c,i)=>sum+Number(c)*(n+1-i),0);const t=v*10%11;return t===10?0:t;};
@@ -43,6 +46,12 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   if(!user)throw new Error('Entre na sua conta do MOTYQ para pesquisar anúncios.');
   if(!v.brand.trim()||!v.model.trim()||!Number(v.yearModel)||!v.km)
    throw new Error('Para pesquisar, preciso da marca, versão, ano-modelo e quilometragem do print.');
+  const cacheKey=[user.uid,v.brand.trim().toLowerCase(),v.model.trim().toLowerCase(),v.yearManufacture,v.yearModel,String(v.km)].join('|');
+  const cached=marketLookupCache.get(cacheKey);
+  if(cached&&cached.expiresAt>Date.now())return cached.result;
+  const ongoing=marketLookupInFlight.get(cacheKey);
+  if(ongoing)return ongoing;
+  const lookup=(async():Promise<MarketContext>=>{
   const token=await user.getIdToken();
   const browse=buildWebmotorsBrowseLinks({brand:v.brand,model:v.model,year:Number(v.yearModel),vehicleType:'car'},'sp');
   const browseUrl=withWebmotorsOrder(browse.versionUrl||browse.modelUrl,'lowest-price')||undefined;
@@ -73,44 +82,22 @@ export default function MarketIqConversationalCapture({onClose,onReview}:Props){
   });
   if(shortlist.topFive.length) return {searchedAt:String(body.searchedAt||new Date().toISOString()),
    ads:shortlist.topFive,indicative,browseUrl,warning:'Candidatos indexados, não verificados em tempo real. Exigem confirmação da loja, versão, procedência, preço e disponibilidade.'};
-  // Second pass: reuse the existing grounded MarketScan when the public index
-  // returns no compatible individual ads. It remains a lead-only source.
-  const second=await fetch('/api/marketiq-market-scan',{
-   method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
-   body:JSON.stringify({model:(v.brand+' '+v.model).trim(),year:Number(v.yearModel),yearLabel:(v.yearManufacture&&v.yearManufacture!==v.yearModel?v.yearManufacture+'/'+v.yearModel:v.yearModel),
-    // Collect ALL listing evidence, including ads above FIPE; FIPE caps a later
-    // purchase-reference decision but must not erase the market sample.
-    km:v.km,fipe:0,storeName:'Sorocaba, SP'})
-  });
-  if(!second.ok){
-   const fallbackBody=await second.json().catch(()=>({}));
-   const reason=String(fallbackBody.error||'Busca alternativa indisponível').slice(0,150);
-   return {searchedAt:new Date().toISOString(),ads:[],browseUrl,indicative,
-    warning:(firstError?'O índice público falhou ('+firstCode+'): '+firstError+'. ':'O índice não encontrou anúncios individuais. ')+
-      'A segunda busca também não respondeu: '+reason+'. Isso NÃO significa que não existem anúncios na Webmotors.'};
-  }
-  const secondary=await second.json().catch(()=>({}));
-  const entries=(Array.isArray(secondary.comparables)?secondary.comparables:[]).flatMap((ad:any)=>{
-   try{
-    const url=new URL(String(ad.url||''));
-    const parts=url.pathname.split('/').filter(Boolean);
-    const price=Number(ad.price),km=Number(ad.km),year=Number(ad.year);
-    const loc=String(ad.location||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-    // No cross-state or merely similar variants are offered to the operator.
-    if(url.protocol!=='https:'||!['webmotors.com.br','www.webmotors.com.br'].includes(url.hostname)||
-      parts[0]!=='comprar'||parts.length<5||!/^\d{7,}$/.test(parts[parts.length-1])||
-      ad.matchType!=='exact'||year!==Number(v.yearModel)||
-      !/(?:\bsp\b|sao paulo|sorocaba|campinas|santos|ribeirao preto|jundiai)/.test(loc)||
-      !Number.isFinite(price)||price<1000||!Number.isFinite(km)||km<1||
-      Math.abs(km-v.km!)>(v.km!>=150000?60000:30000))return [];
-    return [{source:'webmotors',title:String(ad.title||'Anúncio Webmotors'),price,km,url:url.origin+url.pathname,status:'pending'}];
-   }catch{return [];}
-  });
-  const fallback=rankWebmotorsCandidates(entries,{
-    brand:v.brand,model:v.model,year:Number(v.yearModel),km:v.km,vehicleType:'car',fipe:v.fipeReference});
-  return {searchedAt:new Date().toISOString(),ads:fallback.topFive,indicative,browseUrl,
-   warning:(firstError?'Índice público indisponível ('+firstCode+'): '+firstError+'. ':'')+
-     'Busca alternativa concluída, sem teto FIPE na COLETA de anúncios: preço anunciado acima da FIPE continua visível, mas não libera teto de compra. Confirmar anúncio ativo, versão e loja em SP.'};
+  // Cost guard: do not automatically launch a second (Gemini + Google Search)
+  // market scan after index failures. It was the largest repeated credit cost.
+  return {searchedAt:new Date().toISOString(),ads:[],indicative,browseUrl,
+   warning:firstError?
+    'Fonte de anúncios temporariamente indisponível ('+firstCode+'). '+firstError+
+    '. A pesquisa paga com IA NÃO foi acionada para economizar créditos.':
+    'O índice público não retornou anúncios individuais aproveitáveis. A pesquisa paga com IA NÃO foi acionada. Confira a versão no link Webmotors SP.'};
+  })();
+  marketLookupInFlight.set(cacheKey,lookup);
+  try{
+    const result=await lookup;
+    // Reuse for 30 minutes on success, 10 minutes on empty/error.
+    marketLookupCache.set(cacheKey,{expiresAt:Date.now()+(result.ads.length?30:10)*60_000,result});
+    if(marketLookupCache.size>35)marketLookupCache.delete(marketLookupCache.keys().next().value!);
+    return result;
+  }finally{marketLookupInFlight.delete(cacheKey);}
  };
  const wantsMarket=(value:string)=>/quanto.*pag|valor.*pag|pre[cç]o.*mercado|pesquis|webmotors|an[uú]ncio|menor.*pre[cç]o|teto.*compra|avali[aç][aã]o|precific|parecer|compra|repasse/i.test(value);
  const askAi=async(v:ExpressVehicleExtract|null,question:string,kind:'CPF'|'CNPJ'|'unknown',taxStatus:string,mode:'standard'|'simples'|'unknown',marketInfo:MarketContext|null=null,marketStatus='')=>{
