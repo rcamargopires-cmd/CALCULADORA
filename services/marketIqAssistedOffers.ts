@@ -159,7 +159,7 @@ export function parseVisibleWebmotorsText(text:string,vehicle:OfferTarget):Offer
  * emits a pasteable script that runs under the user's own browser gesture.
  * It does not depend on private CSS class names from Webmotors.
  */
-function readVisibleWebmotorsCards(){
+function readVisibleWebmotorsCards(destinationOrigin='https://app.motyq.com.br'){
  const host=location.hostname.toLowerCase();
  if(!['www.webmotors.com.br','webmotors.com.br'].includes(host)){
   alert('Abra uma página da Webmotors com anúncios visíveis antes de usar o capturador Motyq.');
@@ -220,8 +220,16 @@ function readVisibleWebmotorsCards(){
  let binary='';for(const n of bytes)binary+=String.fromCharCode(n);
  const value=btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
  if(value.length>12000){alert('Muitos dados no lote. Tente capturar menos anúncios.');return;}
- location.href='https://app.motyq.com.br/#motyq-import='+value;
+ // The destination is embedded when the operator copies the bookmarklet
+ // from the exact MOTYQ deployment being tested. No external domains allowed.
+ const dest=String(destinationOrigin||'');
+ if(!/^https:\/\/(?:app\.motyq\.com\.br|dealmaster-[a-z0-9-]+-reinaldo-ribas-projects\.vercel\.app)$/.test(dest)){
+  alert('Destino MOTYQ não autorizado. Copie novamente o favorito na tela do MOTYQ.');return;
+ }
+ location.href=dest+'/#motyq-import='+value;
 }
-export function getWebmotorsCaptureBookmarklet():string{
- return 'javascript:('+readVisibleWebmotorsCards.toString()+')()';
+export function getWebmotorsCaptureBookmarklet(destinationOrigin='https://app.motyq.com.br'):string{
+ const allowed=/^https:\/\/(?:app\.motyq\.com\.br|dealmaster-[a-z0-9-]+-reinaldo-ribas-projects\.vercel\.app)$/;
+ const destination=allowed.test(destinationOrigin)?destinationOrigin:'https://app.motyq.com.br';
+ return 'javascript:('+readVisibleWebmotorsCards.toString()+')('+JSON.stringify(destination)+')';
 }
