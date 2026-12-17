@@ -83,10 +83,12 @@ assert.ok(desk.includes("a.source==='webmotors'&&a.status==='valid'"),
  'Only verified Webmotors source contributes to definitive price');
 assert.ok(desk.includes('const marketSample=chooseIndexedMarketSample('),
  'Conservative two-listing provisional simulation preserved');
-assert.ok(desk.includes('referenceAvg*.86*(repasse?.95:1)'),
- 'Existing preliminary 14% and repasse 5% calculations stay unchanged');
-assert.ok(desk.includes('avg*.86*(repasse?.95:1)'),
- 'Verified calculation formula remains unchanged');
+assert.ok(desk.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),
+ 'Preliminary quote must have verified fiscal origin');
+assert.ok(desk.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),
+ 'Verified market reference must have verified fiscal origin');
+assert.ok(desk.includes('price*(1-fiscalDiscount)-(repasse?8000:number(cost))'),
+ 'Correct 18/26 percent with R$ 8,000 fixed repasse and showroom preparation');
 const market=api.slice(api.indexOf('async function marketIqDeskSearchServer('));
 assert.ok(market.includes("site:webmotors.com.br/comprar/"));
 assert.ok(!market.includes("search(queryBase + ' site:olx.com.br"));

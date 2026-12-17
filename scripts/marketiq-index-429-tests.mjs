@@ -47,7 +47,10 @@ assert.ok(api.includes('for(const [query,domain] of queries)'),'Provider calls m
 assert.ok(api.includes("if((error as MarketIndexError)?.rateLimited){"),'Stop on first HTTP429');
 assert.ok(api.includes("if(marketIndexPausedUntil>Date.now())return indexPausedResponse(res);"),'Warm instance circuit breaker');
 assert.ok(!api.includes('await Promise.allSettled(vehicleType'), 'Avoid simultaneous quota exhaustion');
-assert.ok(api.includes("if(results.length>=5)break"),'Avoid unnecessary successful queries');
+assert.ok(api.includes('if(distinctIndividualUrls.size>=5)break'),
+ 'Stop once five distinct Webmotors individual ad URLs are indexed, never on catalog-only pages');
+assert.ok(!api.includes('if(results.length>=5)break'),
+ 'Catalog pages must not masquerade as individual ad coverage');
 assert.ok(ui.includes("marketCooldownUntil>Date.now()"),'No frontend fetch during cooldown');
 assert.ok(ui.includes("response.status===429&&payload?.code==='MARKET_SOURCE_RATE_LIMIT'"));
 assert.ok(ui.includes("sessionStorage.setItem(cooldownKey,String(until))"),'Pause survives page refresh within tab');
@@ -55,7 +58,7 @@ assert.ok(ui.includes("disabled={autoLoading||!searchReady||marketCooldownActive
 assert.ok(ui.includes("A busca pode continuar indisponível após esse período"),'Never promise provider recovery');
 assert.ok(ui.includes("Abrir Webmotors para conferência manual"),'Webmotors fallback, not another source');
 assert.ok(ui.includes('Referência histórica disponível:'),'Historical reference still shown');
-assert.ok(ui.includes('marketReady?'),'Verified listings still determine definitive ceiling');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)'),'No formula changes');
-assert.ok(ui.includes('avg*.86*(repasse?.95:1)'),'No verified formula changes');
+assert.ok(ui.includes('marketReady&&fiscalConfirmed?'),'Verified listings and fiscal origin determine definitive ceiling');
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),'Preliminary fiscal ceiling guarded');
+assert.ok(ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),'Verified fiscal ceiling guarded');
 console.log('Motyq IQ index 429: one provider call, Retry-After, circuit breaker, browser cooldown, Webmotors fallback, FIPE/history preservation passed.');

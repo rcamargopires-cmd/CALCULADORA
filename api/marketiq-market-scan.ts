@@ -1539,9 +1539,14 @@ const marketBrand = (value: string) => {
 // queries. The next significant token is the trim (Sense/Highline), not "Cross".
 const marketModelParts=(model:string)=>{
  const tokens=normalize(model).split(/[^a-z0-9]+/).filter(Boolean);
- const hyphenFamily=tokens[0]?.length===1&&Boolean(tokens[1]&&/^[a-z]{3,}$/.test(tokens[1]));
+ // HR-V (Honda) must stay HR-V, not "HR" with "V" dropped.
+ // Also support T-Cross and other single-letter hyphen families.
+ const hyphenFamily=Boolean(
+   tokens[0]==='hr'&&tokens[1]==='v'||
+   tokens[0]?.length===1&&tokens[1]&&/^[a-z]{3,}$/.test(tokens[1])
+ );
  const family=hyphenFamily?tokens[0]+'-'+tokens[1]:(tokens[0]||'');
- const stop=new Set(['flex','auto','automatico','manual','turbo','diesel','gasolina','motor','hibrido','eletrico','gas','aut','sedan','hatch','tsi','tdi','cv','cvts','cvtt']);
+ const stop=new Set(['flex','auto','automatico','manual','turbo','diesel','gasolina','motor','hibrido','eletrico','gas','aut','sedan','hatch','tsi','tdi','cv','cvts','cvtt','tgdi','gdi','mpi','at6','at','tgi']);
  const trim=tokens.slice(hyphenFamily?2:1).find(t=>t.length>=4&&!stop.has(t))||'';
  return {family,trim};
 };
@@ -1700,11 +1705,14 @@ async function marketIqDeskSearchServer(req: any, res: any) {
   const model = string(req.body?.model).slice(0, 140);
   const year = Number(req.body?.year);
   const km = Number(req.body?.km);
+  const manufactureYear=Number(req.body?.yearManufacture);
+  const yearPair=Number.isInteger(manufactureYear)&&manufactureYear>=year-1&&manufactureYear<=year
+    ? manufactureYear+'/'+year:year+'/'+year;
   if (!brand || !model || !Number.isInteger(year) || year < 1990 || year > 2100 || !Number.isFinite(km) || km <= 0)
     return res.status(400).json({ error: 'Selecione marca, versão, ano e quilometragem antes da pesquisa.' });
   const {family,trim:variant}=marketModelParts(model);
   const queryBase=[marketBrand(brand),family,variant,year].filter(Boolean).join(' ');
-  const cacheKey=vehicleType+'|'+normalize(queryBase).replace(/\s+/g,' ');
+  const cacheKey=vehicleType+'|'+normalize(queryBase+' '+yearPair).replace(/\s+/g,' ');
   const cached=marketSearchCache.get(cacheKey);
   const cacheHit=Boolean(cached&&cached.expiresAt>Date.now());
   let lookups:PromiseSettledResult<any[]>[];
@@ -1720,9 +1728,9 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       [queryBase+' motocicleta '+year+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
       [queryBase+' moto '+year+' site:webmotors.com.br/motos/ preço km','webmotors.com.br'],
     ]:[
-      [queryBase+' '+year+'/'+year+' site:webmotors.com.br/carros-usados preço km','webmotors.com.br'],
-      [queryBase+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
-      [queryBase+' '+year+' Webmotors menores valores individuais preço quilometragem anúncios site:webmotors.com.br/comprar/','webmotors.com.br'],
+      [queryBase+' '+yearPair+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
+      // Additional index queries are disabled in the automatic Copilot lane.
+      // A supported live listings feed is required for production scale.
     ];
     lookups=[];
     for(const [query,domain] of queries){
@@ -1730,9 +1738,16 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       try{
         const results=await search(query,domain);
         lookups.push({status:'fulfilled',value:results});
-        // Enough index pages to try building a sample; no need for more
-        // provider calls just to increase volume.
-        if(results.length>=5)break;
+        // Five catalog/search pages are NOT five individual ads.
+        // Keep looking unless at least five actual /comprar/ links were seen.
+        // Rate limiting still stops the loop, and we never exceed the fixed
+        // three-query budget for an appraisal.
+        const distinctIndividualUrls=new Set(lookups.flatMap(lookup=>
+          lookup.status==='fulfilled'?lookup.value:[])
+          .filter(item=>portal(string(item?.url))==='webmotors'&&
+            isIndividualAdUrl('webmotors',string(item?.url)))
+          .map(item=>string(item.url).split('?')[0]));
+        if(distinctIndividualUrls.size>=5)break;
       }catch(error:any){
         lookups.push({status:'rejected',reason:error});
         if((error as MarketIndexError)?.rateLimited){
@@ -1741,9 +1756,10 @@ async function marketIqDeskSearchServer(req: any, res: any) {
         }
       }
     }
-    if(lookups.some(result=>result.status==='fulfilled'&&result.value.length>0)){
+    // Cache even empty successful replies to prevent repetitive quota use.
+    if(lookups.some(result=>result.status==='fulfilled')){
       if(marketSearchCache.size>=60)marketSearchCache.delete(marketSearchCache.keys().next().value!);
-      marketSearchCache.set(cacheKey,{expiresAt:Date.now()+15*60*1000,lookups});
+      marketSearchCache.set(cacheKey,{expiresAt:Date.now()+2*60*60*1000,lookups});
     }
   }
   const complete=lookups.flatMap(result=>result.status==='fulfilled'?result.value:[]);

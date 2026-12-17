@@ -93,8 +93,10 @@ assert.ok(!bookmarklet.includes('fetch('),'Bookmarklet must never make a backgro
 assert.ok(!bookmarklet.includes('document.cookie'),'No user cookies read');
 assert.ok(!bookmarklet.includes('localStorage'),'No user app storage read');
 assert.ok(bookmarklet.includes("confirm('Capturar '"),'Offer transfer requires explicit permission');
-assert.ok(bookmarklet.includes("https://app.motyq.com.br/#motyq-import="),
- 'Captures route only to the expected Motyq app');
+assert.ok(bookmarklet.includes('https://app.motyq.com.br'),
+ 'Legacy default bookmarklet still routes to Motyq app');
+assert.ok(panel.includes('getWebmotorsCaptureBookmarklet(window.location.origin)'),
+ 'Current deployed MOTYQ origin is used for bookmarklet capture');
 const pageCard={innerText:card('1.3 T270 Turbo Flex Longitude At6','2022','73.000','89.900'),parentElement:null};
 const link={href:'https://www.webmotors.com.br/comprar/jeep/compass/13-t270/2021-2022/12345678',
  innerText:'',parentElement:pageCard,getAttribute:()=>null};
@@ -117,6 +119,19 @@ assert.equal(decoded.ads[0].price,89900);
 assert.equal(decoded.ads[0].km,73000);
 assert.equal(decoded.ads[0].year,2022);
 assert.equal(messages.length,0);
+// Preview users must return to the same tested deployment, not production.
+const previewOrigin='https://dealmaster-iumld7qp4-reinaldo-ribas-projects.vercel.app';
+const previewShortcut=getWebmotorsCaptureBookmarklet(previewOrigin);
+const previewPage={href:page.href,hostname:'www.webmotors.com.br'};
+runInNewContext(previewShortcut.slice('javascript:'.length),{
+ location:previewPage,document:{querySelectorAll:()=>[link]},URL,TextEncoder,Set,Number,Math,String,Array,JSON,RegExp,
+ btoa:(x)=>Buffer.from(x,'binary').toString('base64'),confirm:()=>true,alert:(x)=>messages.push(x)
+});
+assert.ok(previewPage.href.startsWith(previewOrigin+'/#motyq-import='),
+ 'Bookmarklet opens the MOTYQ deployment that issued the shortcut');
+assert.equal(messages.length,0,'Authorized preview destination must not be blocked');
+assert.ok(!getWebmotorsCaptureBookmarklet('https://attacker.example').includes('attacker.example'),
+ 'Never accept an untrusted capture destination');
 const offPage={href:'https://other.example',hostname:'other.example'};
 runInNewContext(bookmarklet.slice('javascript:'.length),{
  location:offPage,document:{querySelectorAll:()=>[]},URL,TextEncoder,Set,Number,Math,String,Array,JSON,RegExp,
@@ -136,6 +151,6 @@ assert.ok(workspace.includes('disabled={Boolean(ad.auto||ad.catalog||!validSourc
  'Preliminary pasted offers cannot be validated before individual URL is provided');
 assert.ok(workspace.includes("segments[0]==='comprar'&&segments[1]===expectedBrand&&segments[2]===expectedModel"),
  'Browser captures from unrelated models are not imported');
-assert.ok(workspace.includes('referenceAvg*.86*(repasse?.95:1)')&&workspace.includes('avg*.86*(repasse?.95:1)'),
+assert.ok(workspace.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0')&&workspace.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),
  'Buying formula untouched');
 console.log('Motyq IQ assisted capture: pasted Compass 2022 price/KM sorting, version/engine safety, risks, browser-only bookmarklet, explicit consent, private source and existing valuation invariants passed.');

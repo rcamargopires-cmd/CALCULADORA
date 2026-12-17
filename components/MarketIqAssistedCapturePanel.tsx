@@ -21,7 +21,7 @@ export default function MarketIqAssistedCapturePanel({
  const copyShortcut=async()=>{
   try{
    if(!navigator.clipboard?.writeText)throw new Error('Clipboard indisponível');
-   await navigator.clipboard.writeText(getWebmotorsCaptureBookmarklet());
+   await navigator.clipboard.writeText(getWebmotorsCaptureBookmarklet(window.location.origin));
    setNotice('Atalho copiado! Ele NÃO deve ser colado no campo da opção 2. No Chrome, crie um favorito chamado Capturar Webmotors, edite o endereço desse favorito, cole o código e clique nele quando estiver na página da Webmotors.');
   }catch{
    setNotice('Seu navegador impediu a cópia automática. Use a opção Colar lista logo abaixo, que não precisa de extensão nem atalho.');
@@ -49,7 +49,7 @@ export default function MarketIqAssistedCapturePanel({
      <p className="mt-1 text-xs font-black text-cyan-900">O código copiado vai no endereço de um FAVORITO do Chrome, não no formulário do Motyq.</p>
      <p className="mt-1 text-xs leading-5 text-slate-700">
       Mais confiável quando o site só permite copiar o link da pesquisa.
-      Configure o atalho uma única vez e, com os anúncios abertos na Webmotors, clique no favorito.
+      Configure o atalho uma única vez NESTA versão do Motyq e, com os anúncios abertos na Webmotors, clique no favorito. Se mudar o endereço do Motyq, copie novamente o atalho.
       Ele tentará transferir até 12 anúncios visíveis com link individual, preço, KM e ano.
      </p>
      <button type="button" onClick={()=>void copyShortcut()}

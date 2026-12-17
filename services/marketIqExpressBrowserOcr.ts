@@ -319,3 +319,91 @@ export async function readExpressPrintLocally(file:File,onStatus:(status:string)
  }
  return extracted;
 }
+
+/** Read the vehicle ownership document locally. For wide photos, the document is
+ * often less than half the image; use a second, enlarged central region. */
+export async function readVehicleDocumentLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Envie imagem PNG, JPG ou WebP do documento.');
+ if(file.size>12*1024*1024)throw new Error('Imagem acima do limite de 12 MB.');
+ onStatus('Lendo documento localmente…');
+ const image=await toHighResolutionDataUrl(file);
+ const worker=await getWorker(onStatus);
+ const result=await worker.recognize(image);
+ const initial=result.data.text||'';
+ // Preserve the first reading and combine it with a magnified pass, even when OCR sees only part of a CPF.
+ let additional='';
+ try{
+  const url=URL.createObjectURL(file);
+  try{
+   const photo=new Image();
+   await new Promise<void>((resolve,reject)=>{
+    photo.onload=()=>resolve();photo.onerror=()=>reject(new Error('Imagem inválida'));photo.src=url;
+   });
+   if(photo.naturalWidth>=650){
+    onStatus('Ampliando a área central do documento…');
+    const canvas=document.createElement('canvas');
+    const w=photo.naturalWidth,h=photo.naturalHeight;
+    // Covers documents held in front of the camera, without using a remote OCR service.
+    const x=w*.12,y=h*.09,cw=w*.78,ch=h*.83;
+    const scale=Math.min(3.5,3600/cw);
+    canvas.width=Math.round(cw*scale);canvas.height=Math.round(ch*scale);
+    const ctx=canvas.getContext('2d');
+    if(ctx){
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+     ctx.drawImage(photo,x,y,cw,ch,0,0,canvas.width,canvas.height);
+     const cropped=await worker.recognize(canvas.toDataURL('image/png'));
+     additional=cropped.data.text||'';
+    }
+   }
+  }finally{URL.revokeObjectURL(url);}
+ }catch{/* A failed enlargement must not erase the initial document read. */}
+ if(!(initial.trim()||additional.trim()))
+  throw new Error('Não foi possível reconhecer o texto. Recorte a área do proprietário ou digite o CPF/CNPJ na conferência.');
+ return [initial,additional].filter(Boolean).join('\\n').slice(0,24000);
+}
+
+/** The owner-only clipboard crop is often 350-600px wide and low contrast.
+ * Use an enlarged, greyscale pass in addition to the usual local OCR.
+ * All pixels remain in memory on the user's browser.
+ */
+export async function readOwnerNumberCropLocally(file:File,onStatus:(status:string)=>void):Promise<string>{
+ let first='';
+ try{first=await readVehicleDocumentLocally(file,onStatus);}
+ catch{/* Enhanced crop pass can still recover text when initial OCR is empty. */}
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();
+  await new Promise<void>((resolve,reject)=>{
+   img.onload=()=>resolve();
+   img.onerror=()=>reject(new Error('Não foi possível abrir o recorte do proprietário.'));
+   img.src=url;
+  });
+  const scale=Math.min(5,2400/Math.max(img.naturalWidth,1));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.round(img.naturalWidth*scale);
+  canvas.height=Math.round(img.naturalHeight*scale);
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return first;
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+  for(let i=0;i<pixels.data.length;i+=4){
+   const gray=Math.round(pixels.data[i]*.299+pixels.data[i+1]*.587+pixels.data[i+2]*.114);
+   const contrast=Math.max(0,Math.min(255,Math.round((gray-130)*1.6+130)));
+   pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=contrast;
+  }
+  ctx.putImageData(pixels,0,0);
+  onStatus('Conferindo CPF/CNPJ com contraste ampliado…');
+  const worker=await getWorker(onStatus);
+  let changed=false;
+  try{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});changed=true;}
+  catch{/* Default mode remains available. */}
+  try{
+   const improved=await worker.recognize(canvas.toDataURL('image/png'));
+   return [first,improved.data.text||''].filter(Boolean).join('\n');
+  }finally{
+   if(changed)await worker.setParameters({tessedit_pageseg_mode:'3',tessedit_char_whitelist:''}).catch(()=>{});
+  }
+ }catch{return first;}
+ finally{URL.revokeObjectURL(url);}
+}

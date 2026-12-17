@@ -72,6 +72,6 @@ assert.ok(ui.includes('<MarketIqCapturedReviewPanel'));
 assert.ok(ui.includes('const applyExtensionCapture=(selectedAds:CapturedAd[])=>'));
 assert.ok(ui.includes('const validIncoming=selectedAds.filter'));
 assert.ok(ui.includes("status:'pending' as const"),'Original decoder continues marking captured ads pending');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)'),'Preliminary formula unchanged');
-assert.ok(ui.includes('avg*.86*(repasse?.95:1)'),'Confirmed price formula unchanged');
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),'Preliminary formula unchanged');
+assert.ok(ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),'Confirmed price formula unchanged');
 console.log('Motyq IQ capture review: 12 listings, lowest five, FIPE variance, duplicates, trim, model-year, KM, risks and pending-only import passed.');

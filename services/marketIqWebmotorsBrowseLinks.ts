@@ -66,7 +66,13 @@ const splitCar=(name:string)=>{
 // checked against a public version-filter page for the corresponding model.
 // New brands/trims must be added after checking a live canonical route.
 const versionsFor=(brand:string,family:string):WebmotorsVersion[]=>{
+ if(brand==='honda'&&family==='hr-v')return [
+  {slug:'18-16v-flex-exl-4p-automatico',label:'1.8 16V Flex EXL Automático'}
+ ];
  if(brand==='hyundai'&&family==='hb20')return [
+  {slug:'16-comfort-plus-16v-flex-4p-manual',label:'1.6 Comfort Plus 16V Flex Manual'},
+  {slug:'10-tgdi-flex-platinum-automatico',label:'1.0 TGDI Flex Platinum Automático'},
+  {slug:'10-tgdi-flex-platinum-safety-automatico',label:'1.0 TGDI Flex Platinum Safety Automático'},
   {slug:'10-12v-flex-sense-plus-manual',label:'1.0 12V Flex Sense Plus Manual'},
   {slug:'10-12v-flex-sense-manual',label:'1.0 12V Flex Sense Manual'}
  ];
@@ -88,7 +94,22 @@ const detectVersion=(brand:string,family:string,rest:string,choices:WebmotorsVer
  const normalized=slug(rest);
  const has=(token:string)=>new RegExp('(?:^|-)'+token+'(?:-|$)').test(normalized);
  const find=(slug:string)=>choices.find(v=>v.slug===slug)||null;
+ if(brand==='honda'&&family==='hr-v'){
+  const exl=has('exl'),ex=has('ex');
+  const motor18=(has('1')&&has('8'))||has('18');
+  const automatic=has('aut')||has('automatico')||has('cvt');
+  if(exl&&!ex&&motor18&&automatic)return find('18-16v-flex-exl-4p-automatico');
+  return null;
+ }
  if(brand==='hyundai'&&family==='hb20'){
+  const isComfortPlus=has('comfort')&&has('plus');
+  const motor16=has('16')||(has('1')&&has('6'));
+  const isManualTransmission=has('manual')||has('mec')||has('mt');
+  if(isComfortPlus&&motor16&&isManualTransmission)return find('16-comfort-plus-16v-flex-4p-manual');
+  const isPlatinum=has('platinum'),isSafety=has('safety');
+  const turbo=has('tgdi')||has('gdi');
+  const auto=has('automatico')||has('aut')||has('at')||has('at6');
+  if(isPlatinum&&turbo&&auto)return find(isSafety?'10-tgdi-flex-platinum-safety-automatico':'10-tgdi-flex-platinum-automatico');
   const isSensePlus=has('sense')&&has('plus');
   const isSense=has('sense')&&!has('plus');
   // Automatic HB20 variants must never be mistaken for the verified manual path.

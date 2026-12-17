@@ -472,6 +472,160 @@ export default async function handler(req: any, res: any) {
       return res.status(503).json({error:'stock_cloud_temporarily_unavailable'});
     }
   }
+  if(String(req.query?.action||'')==='iq-chat'){
+    res.setHeader('Cache-Control','no-store');
+    if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});
+    try{
+      const bearer=String(req.headers?.authorization||'');
+      const idToken=bearer.startsWith('Bearer ')?bearer.slice(7):'';
+      if(!idToken)return res.status(401).json({error:'Faça login no MOTYQ para conversar.'});
+      const identity=await verifyFirebaseToken(idToken);
+      const email=emailOf(identity?.email);
+      if(!email)return res.status(401).json({error:'Sessão expirada. Entre novamente no MOTYQ.'});
+      // Use the signed-in user's Firestore REST permissions. The Preview
+      // environment does not carry the Firebase admin service-account secret.
+      // Never grant Mesa access merely because the ID token is valid.
+      let actor:any;
+      if(email===OWNER_ADMIN)actor={email,role:'admin',status:'active',companyId:'abrao-reze'};
+      else{
+        const profile=await currentUserProfileWithIdToken(idToken,email);
+        if(!profile||profile.status!=='active')
+          return res.status(403).json({error:'Usuário sem acesso ativo à Mesa.'});
+        actor={...profile,email};
+      }
+      if(!(roleOf(actor)==='admin'||roleOf(actor)==='manager'||roleOf(actor)==='pricing'||
+        actor.pricingDeskAccess===true||actor.pricingDeskOnly===true))
+        return res.status(403).json({error:'Conversa restrita a usuários autorizados da Mesa.'});
+      const key=process.env.GEMINI_API_KEY;
+      if(!key)return res.status(503).json({error:'A IA do MOTYQ não está configurada no servidor.'});
+      if(JSON.stringify(req.body||{}).length>18000)return res.status(413).json({error:'Mensagem muito grande.'});
+      const v=req.body?.vehicle||{};
+      const clean=(value:any,max=120)=>String(value??'').slice(0,max);
+      const vehicle={
+        brand:clean(v.brand,60),model:clean(v.model,140),
+        yearManufacture:clean(v.yearManufacture,4),yearModel:clean(v.yearModel,4),
+        km:v.km!==null&&v.km!==undefined&&Number.isFinite(Number(v.km))?Number(v.km):null,
+        fipeReference:v.fipeReference!==null&&v.fipeReference!==undefined&&Number.isFinite(Number(v.fipeReference))?Number(v.fipeReference):null,
+        conditionScore:v.conditionScore!==null&&v.conditionScore!==undefined&&Number.isFinite(Number(v.conditionScore))?Number(v.conditionScore):null,
+        repairTotal:v.repairTotal!==null&&v.repairTotal!==undefined&&Number.isFinite(Number(v.repairTotal))?Number(v.repairTotal):null,
+        repairDetails:Array.isArray(v.repairDetails)?v.repairDetails.slice(0,12).map((x:any)=>clean(x,100)):[]
+      };
+      const question=clean(req.body?.question,800);
+      const history=Array.isArray(req.body?.history)?req.body.history.slice(-6).map((m:any)=>({
+        role:m.role==='assistant'?'assistant':'user',text:clean(m.text,700)
+      })):[];
+      const kind=['CPF','CNPJ'].includes(req.body?.ownerType)?req.body.ownerType:'unknown';
+      const origin=['standard','simples'].includes(req.body?.origin)?req.body.origin:'unknown';
+      // Keep all monetary calculations deterministic. The model must not
+      // interpolate numbers from earlier examples or mix FIPE and user quotes.
+      const brl=(value:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(value);
+      const fipe=vehicle.fipeReference!==null&&vehicle.fipeReference>0?vehicle.fipeReference:null;
+      // The FIPE is not an achievable resale price for extreme mileage.
+      // Never turn FIPE into a provisional purchase ceiling in that case.
+      const repasseByMileage=vehicle.km!==null&&vehicle.km>70000;
+      const criticalMileage=vehicle.km!==null&&vehicle.km>120000;
+      // No credible car appraisal when screenshot OCR missed model or mileage.
+      // A FIPE amount on its own does not establish identity or usability.
+      const carIdentityReady=Boolean(
+        vehicle.brand.trim().length>=2&&vehicle.model.trim().length>=3&&
+        /^(?:19|20)\d{2}$/.test(vehicle.yearModel)&&
+        vehicle.km!==null&&Number.isInteger(vehicle.km)&&vehicle.km>=0&&vehicle.km<=999999
+      );
+      const missingVehicleFields=[
+        ...(!vehicle.brand.trim()||vehicle.brand.trim().length<2?['marca']:[]),
+        ...(!vehicle.model.trim()||vehicle.model.trim().length<3?['modelo/versão']:[]),
+        ...(!/^(?:19|20)\d{2}$/.test(vehicle.yearModel)?['ano-modelo']:[]),
+        ...(vehicle.km===null?['quilometragem']:[])
+      ];
+      // Operator-reported values are suggestions, not verified Webmotors listings.
+      const userTexts=[...history.filter(x=>x.role==='user').map(x=>x.text),question].join('\n');
+      const refs=[...userTexts.matchAll(/(?:m[eé]dia(?: de mercado)?|mercado|refer[eê]ncia|venda estimada)[^\n]{0,65}?R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{4,6}(?:,[0-9]{2})?)/gi)];
+      const parseBr=(raw:string)=>Number(raw.replace(/\./g,'').replace(',','.'));
+      const informed=refs.length?parseBr(refs[refs.length-1][1]):null;
+      const validInformed=informed!==null&&Number.isFinite(informed)&&informed>=1000&&informed<=3000000?informed:null;
+      const makeScenario=(base:number,kind:string)=>({
+        fonte:kind,referencia:brl(base),
+        desconto26:brl(base*.74),desconto15:brl(base*.85),
+        repasse15menos8mil:brl(base*.85-8000)
+      });
+      const scenarios=[
+        ...(carIdentityReady&&validInformed!==null?[makeScenario(validInformed,'Preço/média informado pelo operador, NÃO verificado')]:[]),
+        ...(carIdentityReady&&!repasseByMileage&&fipe!==null?[makeScenario(fipe,'FIPE do print, referência secundária')]:[])
+      ];
+      // Unverified public index is supplementary evidence, never a live quotation.
+      // Only allow individual Webmotors links; never trust client-supplied data as verified.
+      const marketCandidates=(Array.isArray(req.body?.marketCandidates)?req.body.marketCandidates:[])
+        .slice(0,5).flatMap((candidate:any)=>{
+          try{
+            const url=new URL(String(candidate?.url||''));
+            const parts=url.pathname.split('/').filter(Boolean);
+            if(url.protocol!=='https:'||!['webmotors.com.br','www.webmotors.com.br'].includes(url.hostname)||
+              parts[0]!=='comprar'||parts.length<5||!/^\d{7,}$/.test(parts[parts.length-1]))return [];
+            const price=Number(candidate.price),km=Number(candidate.km),year=Number(candidate.year);
+            if(!Number.isFinite(price)||price<1000||price>2000000||!Number.isFinite(km)||km<1||km>999999||
+              !Number.isInteger(year)||year!==Number(vehicle.yearModel))return [];
+            return [{title:clean(candidate.title,110),price,km,year,url:url.origin+url.pathname,status:'INDEXADO / NÃO VERIFICADO'}];
+          }catch{return [];}
+        });
+      const marketIndicative=(Array.isArray(req.body?.marketIndicative)?req.body.marketIndicative:[])
+        .slice(0,5).flatMap((row:any)=>{
+          try{
+            const url=new URL(String(row?.pageUrl||''));
+            const price=Number(row?.price),km=Number(row?.km),year=Number(row?.year);
+            if(url.protocol!=='https:'||
+              !['www.webmotors.com.br','webmotors.com.br'].includes(url.hostname)||
+              !url.pathname.startsWith('/carros')||
+              !Number.isFinite(price)||price<15000||price>2000000||
+              !Number.isFinite(km)||km<1||km>999999||
+              !Number.isInteger(year)||year!==Number(vehicle.yearModel)||
+              vehicle.km===null||Math.abs(km-vehicle.km)>(vehicle.km>=150000?60000:30000))return [];
+            return [{price,km,year,source:'Vitrine indexada Webmotors',status:'PRELIMINAR, NÃO É ANÚNCIO INDIVIDUAL OU ATIVO'}];
+          }catch{return [];}
+        }).sort((a:any,b:any)=>a.price-b.price);
+      const marketStatus=clean(req.body?.marketStatus,160);
+      // Never pass CPF/CNPJ, owner name, document image, plate or raw OCR to the model.
+      const prompt=[
+       'Você é o MOTYQ IQ, assistente conversacional da Mesa de Avaliações automotivas.',
+       'Responda em português brasileiro como um avaliador experiente, diretamente, sem abertura repetitiva, sem textos burocráticos e sem finalizar com pergunta genérica. Não exponha nomes de variáveis, JSON, campos internos, highMileage, servidor, API ou termos de programação. Traga decisão comercial, base de preço verificada ou pendente, motivo e próximo passo concreto.',
+       'Analise somente dados confirmados abaixo. Não finja ter pesquisado anúncios, estoque, histórico de compras ou FIPE atual.',
+       'A FIPE extraída do print é apenas secundária; menor anúncio comparável válido Webmotors SP é referência principal, mas NÃO está disponível nesta conversa.',
+       'Para cotação futura, excluir locadoras, leilão, sinistro, blindados, anúncios vencidos e versões/anos incomparáveis.',
+       'Não invente menor preço de mercado, disponibilidade, fonte ou valor pago. Sem anúncio confirmado, não apresente teto de compra como DEFINITIVO. Pode calcular cenário provisório se o usuário informar o preço de venda estimado, ou se FIPE estiver disponível, deixando muito explícito que FIPE não valida liquidez.',
+       'Regras internas de 18% para PF/PJ fora do Simples e 26% para PJ Simples não são impostos legais. NUNCA mostre o cenário de 26% como apropriado se a titularidade fiscal ainda é desconhecida. Não confundir critério interno de compra com tributação CBS/IBS. A relação dos 18%/26% com os 15% operacionais continua pendente de definição comercial.',
+       'Não classificar uma PJ sem consulta oficial do Simples. Não afirmar confirmação fiscal se o status estiver pendente.',
+       'Transmissão não inclui documentos do proprietário. Não solicite CPF em texto nem repita informações pessoais.',
+       'Regra comercial operacional: câmbio automatizado (Dualogic, I-Motion, Easytronic, Powershift) e quilometragem muito alta apontam para REPASSE, nunca confundir com automático convencional ou CVT.',
+       'Nunca trate MÉDIA de anúncios como se fosse o MENOR anúncio comparável e validado. Quando o usuário informar uma média, identifique claramente como média não verificada, mostre cálculos apenas ilustrativos e não recomende preço máximo definitivo.',
+       'CRÍTICO: 18%/26% são critérios internos de compra, não impostos legais. Se a regra do Simples for informada, não apresente somente o desconto de 15% como recomendação. Se os critérios 15% e 26% não estiverem conciliados, explique conflito e peça confirmação sobre qual governa a operação. Não some percentuais por conta própria.',
+       'O desconto comercial histórico showroom é 15% da referência e depois custos de preparo. No repasse histórico, é 15% da referência e R$ 8.000 fixos, com os gastos apenas informados, não subtraídos. Mostre essas contas somente como CENÁRIOS, jamais como recomendação final quando houver regra fiscal interna diferente ou conflito. Nunca misture descontos na mesma fórmula sem definição explícita da Mesa.',
+       'Se referência de mercado exceder a FIPE, sinalize a regra da Mesa de considerar a FIPE; se menor, priorize o menor anúncio verificável, não a média. Informe se os gastos de preparação ainda não foram confirmados.',
+       'Se o operador informar preço de venda e custo, calcular margem aritmética e alertar se custos não foram informados. Sempre indicar premissas, sem inventar preço de anúncio.',
+       'Forneça resumo do veículo, possíveis riscos, tipo fiscal se confirmado e quais evidências faltam. Evite longa lista de campos e jargão de OCR.',
+       'NUNCA calcule valores monetários por sua conta: utilize SOMENTE os cenários exatos no objeto CÁLCULOS DO SERVIDOR. Se citar algum valor de desconto, cite sempre no mesmo trecho a BASE e a FONTE a que ele corresponde. Não confunda base FIPE com média informada. Se não há cenário ou faltam gastos, diga o que falta sem inventar números.',
+       'IDENTIFICAÇÃO DO VEÍCULO PARA PREÇO: '+JSON.stringify({carIdentityReady,missingVehicleFields}),
+       'REGRA OBRIGATÓRIA: se carIdentityReady=false, NÃO apresente nenhum cenário de compra, repasse ou desconto em reais, mesmo com FIPE presente. Diga explicitamente quais dados estão ausentes e solicite um print mais completo do Auto Avaliar, ou que o operador informe modelo, ano e KM. Não infira modelo do histórico nem da FIPE. Essa limitação não impede responder perguntas gerais sem veículo.',
+       'CÁLCULOS DO SERVIDOR: '+JSON.stringify(scenarios),
+       'DIRETRIZ DA FROTA: '+JSON.stringify({repasseByMileage,criticalMileage,km:vehicle.km,fipeOnlyContext:fipe,marketStatus}),
+       'REGRA DA FROTA: até 70.000 km a classe inicial pode ser SHOWROOM; de 70.001 a 120.000 km é classe D e indicação REPASSE; acima de 120.000 km é classe E e indicação REPASSE crítico. Se repasseByMileage=true, nunca mostre valores de compra calculados somente pela FIPE, inclusive quando KM for 144.837. Só calcule cenário de repasse sobre preço realista de revenda explicitamente informado pelo operador. Não expose flags internas ou JSON. Gastos de repasse são informados, não subtraídos. Primeiro relate o resultado real da pesquisa, sem inventar anúncios.',
+       'ANÚNCIOS CANDIDATOS INDEXADOS (NÃO VERIFICADOS): '+JSON.stringify(marketCandidates),
+       'PREÇOS INDICATIVOS DE VITRINES INDEXADAS, NÃO VERIFICADOS: '+JSON.stringify(marketIndicative),
+       'Se houver preços indicativos de vitrines, cite apenas como faixa preliminar e nunca como preço realizável ou teto de compra; estão sujeitos a anúncios vencidos e inconsistências. Não afirme que a pesquisa retornou vazia se houver referências indicativas. Oriente cotar repasse com lojistas antes de concluir o valor.',
+       'Se houver anúncios individuais indexados ou referências de vitrine indicativas, explique a faixa observada com o status claro de NÃO CONFIRMADO, e peça conferência da disponibilidade, versão, quilometragem, condição e origem paulista. Não transforme referência indicativa em teto. Se nenhum candidato aparecer, a interface oferece busca Webmotors SP ordenada pelo menor preço. Evite repassar todo o trabalho de pesquisa ao operador e não exponha termos internos do sistema.',
+       'A pesquisa do componente fornece candidatos INDEXADOS, não confirmação em tempo real. Se a pesquisa retornar vazia, não diga que a Webmotors inteira está sem anúncios, diga que a busca automatizada não encontrou candidato seguro. Indique a pesquisa Webmotors SP por menor preço disponível como link na interface. Nunca trate link de busca como anúncio individual. O modelo de IA nesta chamada não fez pesquisas independentes na Webmotors.',
+       'Veículo: '+JSON.stringify(vehicle),
+       'Titular identificado localmente: '+kind+'. Situação fiscal: '+clean(req.body?.fiscalStatus,120)+'. Categoria fiscal: '+origin,
+       'Conversa recente: '+JSON.stringify(history),
+       'Mensagem atual: '+question,
+       'Responda com no máximo 250 palavras, a menos que o usuário peça detalhes.'
+      ].join('\n');
+      const ai=new GoogleGenAI({apiKey:key});
+      const result=await ai.models.generateContent({model:'gemini-2.5-flash',contents:prompt});
+      return res.status(200).json({text:String(result.text||'Não consegui gerar a análise agora.').slice(0,5000)});
+    }catch(e:any){
+      console.error('iq_chat_error',String(e?.message||e).slice(0,100));
+      return res.status(503).json({error:'Não foi possível gerar a resposta agora. Tente novamente.'});
+    }
+  }
   if(String(req.query?.action||'')==='iq-express-print'){
     res.setHeader('Cache-Control','no-store');
     if(req.method!=='POST')return res.status(405).json({error:'Método não permitido.'});

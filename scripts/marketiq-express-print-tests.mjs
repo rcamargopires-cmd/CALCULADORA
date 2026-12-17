@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 const opts={module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX};
 const src=(path)=>readFileSync(path,'utf8');
@@ -847,4 +848,51 @@ assert.ok(rewrites.some(x=>x.source==='/iq-express/laboratorio'&&x.destination==
 assert.ok(ui.includes('if(!file||reading)return'),'Image input works in the demo');
 assert.ok(ui.includes('Clique aqui e pressione Ctrl+V'),'Enable screenshot and text clipboard testing');
 
+const dual=readFileSync('components/MarketIqDualCapturePilot.tsx','utf8');
+assert.ok(dual.includes("onPaste={e=>pasteImage(e,'document')}"),'Document capture supports direct clipboard paste');
+assert.ok(dual.includes("onPaste={e=>pasteImage(e,'auto')}"),'Auto Avaliar capture supports direct clipboard paste');
+assert.ok(dual.includes("event.clipboardData.items"),'Clipboard images are read directly, without writing files');
+assert.ok(dual.includes('URL.revokeObjectURL(src)'),'Temporary previews are released');
+assert.ok(dual.includes('setVehicle(null);resetVerification()'),'Replacing an image invalidates previous verification');
+assert.ok(dual.includes('setDocPlate(\'\')'),'Replacing document clears stale plate');
+assert.ok(dual.includes('disabled={!doc||!auto||busy}'),'Both prints are required');
+assert.ok(dual.includes('const updateVehicle='),'Vehicle correction must be possible without repasting images');
+assert.ok(dual.includes("onChange={e=>updateVehicle({brand:e.target.value})}"),'Brand must be editable');
+assert.ok(dual.includes("onChange={e=>updateVehicle({model:e.target.value})}"),'Model/trim must be editable');
+assert.ok(dual.includes("onChange={e=>updateVehicle({yearModel:e.target.value.replace"),'Model year must be editable');
+assert.ok(dual.includes('updateVehicle({km:value'), 'Mileage must be editable');
+assert.ok(dual.includes("setConfirmed(false)"),'Editing invalidates previous manual confirmation');
+assert.ok(dual.includes("const missingFields=vehicle?["),'Missing OCR fields are identified');
+assert.ok(dual.includes("const blockers=["),'Show specific blockers rather than a generic error');
+assert.ok(dual.includes("blockers.map((message,i)"),'The operator sees what remains pending');
+assert.ok(dual.includes('blockers.length===0'),'No unsafe transfer while required fields are missing');
+const taxFns=dual.slice(dual.indexOf('const onlyDigits='),dual.indexOf('const field='));
+assert.ok(taxFns.includes('const docNumber='),'Tax document parser must be present');
+const taxResult=ts.transpileModule(taxFns+'\nresult={docNumber,cpfValid,cnpjValid};',{
+ compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None},reportDiagnostics:true
+});
+assert.equal((taxResult.diagnostics||[]).filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,'Tax parser transpiles');
+const taxScope={result:null};
+runInNewContext(taxResult.outputText,taxScope);
+const tax=taxScope.result;
+assert.equal(tax.cpfValid('52998224725'),true,'Known valid synthetic CPF example');
+assert.equal(tax.docNumber('CPF:\n529.982.247-25','CPF',11),'52998224725','Read labelled next-line CPF');
+assert.equal(tax.docNumber('CNPJ:\n11.222.333/0001-81','CNPJ',14),'11222333000181','Read labelled next-line CNPJ');
+assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Never infer CPF from Renavam');
+assert.equal(tax.docNumber('CPF: 529.982.247-26','CPF',11),'','Reject invalid CPF check digits');
+assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('Ampliando a área central do documento'),'DUT is magnified on device');
+assert.ok(dual.includes("catch{setError('A imagem do documento"),'OCR error must not drop Auto Avaliar print');
+assert.ok(dual.includes('const readOwnerCrop='),'Retry CPF OCR in a dedicated crop without re-reading vehicle');
+assert.ok(dual.includes('onPaste={pasteOwnerCrop}'),'Permit pasted cropped CPF/CNPJ image');
+assert.ok(dual.includes("setVehicle({...item,brand:resolvedExpressBrand(item.brand,item.model)})"),'Model-specific brand correction is proposed in the imported vehicle');
+assert.equal(tax.docNumber('NOME\\nEXEMPLO DE PROPRIETARIO\\nCPF/CNPJ\\n529.982.247-25','CPF',11),'52998224725','Read a valid CPF on CRLV with separated label');
+assert.equal(tax.docNumber('CPF / CNPJ\\n529.982.247-25','CPF',11),'52998224725','Owner ID beneath CRLV CPF/CNPJ heading');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n529.982.247-25','CPF',11,true),'52998224725','Owner crop may omit the heading');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n52998224725','CPF',11,true),'52998224725','Owner crop may omit punctuation');
+assert.equal(tax.docNumber('CPF/CNPJ\\nS29.982.247-25','CPF',11),'52998224725','OCR S versus 5 corrected only after checksum');
+assert.equal(tax.docNumber('NOME EXEMPLO\\n529.982.247-26','CPF',11,true),'','Owner crop must reject invalid CPF');
+assert.equal(tax.docNumber('RENAVAM 52998224725','CPF',11),'','Unlabelled full document must never infer RENAVAM as CPF');
+assert.ok(src('services/marketIqExpressBrowserOcr.ts').includes('readOwnerNumberCropLocally'),'Owner crop should use local enhanced OCR');
+assert.ok(dual.includes('readOwnerNumberCropLocally(file,setStatus)'),'Owner crop must invoke enhanced OCR without repeating Auto Avaliar');
+assert.ok(src('services/marketIqExpressFipeHandoff.ts').includes("TIGGO"),'Distinctive Tiggo model can recover make');
 console.log('Motyq IQ Express: Prisma Showroom + Fleet D conflict, editable strategy, image privacy, authenticated Gemini extraction, copy/paste and Mesa handoff passed.');

@@ -80,6 +80,6 @@ assert.ok(ui.includes('O índice encontrou {indexedBrowsePages.length} página(s
 assert.ok(ui.includes('Preços em vitrines indexadas, não confirmados'));
 assert.ok(ui.includes('Não entra no teto da Mesa'),'Vitrine observations never influence the approved ceiling');
 assert.ok(ui.includes('Isso NÃO significa ausência de veículos à venda'),'Avoid false no-supply statement');
-assert.ok(ui.includes('referenceAvg*.86*(repasse?.95:1)'),'Preliminary buying formula preserved');
-assert.ok(ui.includes('avg*.86*(repasse?.95:1)'),'Verified price formula preserved');
+assert.ok(ui.includes('referenceAvg>0&&fiscalConfirmed?ceilingFromMarket(referenceAvg):0'),'Preliminary buying formula requires fiscal origin');
+assert.ok(ui.includes('fiscalConfirmed?ceilingFromMarket(avg):0'),'Verified price formula requires fiscal origin');
 console.log('Motyq IQ T-Cross: hyphenated model + Sense trim, catalog price/KM extraction, actual year, no phantom supply or price changes passed.');
