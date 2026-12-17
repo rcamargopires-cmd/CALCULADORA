@@ -1729,8 +1729,8 @@ async function marketIqDeskSearchServer(req: any, res: any) {
       [queryBase+' moto '+year+' site:webmotors.com.br/motos/ preço km','webmotors.com.br'],
     ]:[
       [queryBase+' '+yearPair+' site:webmotors.com.br/comprar/ preço km','webmotors.com.br'],
-      [queryBase+' '+year+' Webmotors menores preços anúncios individuais site:webmotors.com.br/comprar/','webmotors.com.br'],
-      [queryBase+' '+yearPair+' site:webmotors.com.br/carros-usados/ preço km','webmotors.com.br'],
+      // Additional index queries are disabled in the automatic Copilot lane.
+      // A supported live listings feed is required for production scale.
     ];
     lookups=[];
     for(const [query,domain] of queries){
@@ -1756,9 +1756,10 @@ async function marketIqDeskSearchServer(req: any, res: any) {
         }
       }
     }
-    if(lookups.some(result=>result.status==='fulfilled'&&result.value.length>0)){
+    // Cache even empty successful replies to prevent repetitive quota use.
+    if(lookups.some(result=>result.status==='fulfilled')){
       if(marketSearchCache.size>=60)marketSearchCache.delete(marketSearchCache.keys().next().value!);
-      marketSearchCache.set(cacheKey,{expiresAt:Date.now()+15*60*1000,lookups});
+      marketSearchCache.set(cacheKey,{expiresAt:Date.now()+2*60*60*1000,lookups});
     }
   }
   const complete=lookups.flatMap(result=>result.status==='fulfilled'?result.value:[]);
